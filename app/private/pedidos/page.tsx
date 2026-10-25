@@ -185,6 +185,10 @@ export default function PedidosPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "servico" | "produto" | "agendamento">("all");
+  // "todos" | "abertos" | um dos valores de orders.status
+  const [statusFilter, setStatusFilter] = useState("todos");
+  // "qualquer" | "hoje" | "7" | "30" | "mes" (data de criação do pedido)
+  const [periodoFilter, setPeriodoFilter] = useState("qualquer");
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
 
   // Agendamento (editar depois de criado)
@@ -444,6 +448,29 @@ export default function PedidosPage() {
     return () => clearTimeout(timer);
   }, [loading]);
 
+  // O sino também avisa por evento: se a página já está aberta, o router.push do
+  // ?pedido= não re-dispara o efeito de cima (as deps são [loading]), e clicar em
+  // outra notificação precisaria reabrir de novo.
+  useEffect(() => {
+    const abrir = (evento: Event) => {
+      const id = (evento as CustomEvent<string>).detail;
+      if (!id) return;
+
+      setExpandedOrder(id);
+      // A lista pode ainda estar carregando — tenta de novo antes de desistir.
+      [300, 900].forEach((ms) => {
+        window.setTimeout(() => {
+          document
+            .getElementById(`pedido-${id}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, ms);
+      });
+    };
+
+    window.addEventListener("abrir-pedido", abrir);
+    return () => window.removeEventListener("abrir-pedido", abrir);
+  }, []);
+
   // Pedido totalmente delegado (todos os itens são serviços com parceiro) → some da lista
   const isFullyDelegated = (order: (typeof orders)[number]) => {
     const items = order.items || [];
@@ -476,6 +503,40 @@ export default function PedidosPage() {
     return dataAgendamento(order.items || []);
   };
 
+  /**
+   * Filtro por status: "todos" passa tudo; "abertos" é o atalho pra ver só o
+   * que ainda está rolando (esconde concluído/cancelado/pronto/entregue).
+   */
+  const passaNoStatus = (order: Order): boolean => {
+    if (statusFilter === "todos") return true;
+    if (statusFilter === "abertos")
+      return !FINALIZED_STATUSES.includes(order.status);
+    return order.status === statusFilter;
+  };
+
+  /** Filtro por período — sempre pela data de CRIAÇÃO do pedido. */
+  const noPeriodo = (order: Order): boolean => {
+    if (periodoFilter === "qualquer") return true;
+
+    const criado = new Date(order.created_at);
+    if (Number.isNaN(criado.getTime())) return false;
+
+    if (periodoFilter === "hoje") {
+      return criado.toDateString() === new Date().toDateString();
+    }
+
+    if (periodoFilter === "mes") {
+      const agora = new Date();
+      return (
+        criado.getMonth() === agora.getMonth() &&
+        criado.getFullYear() === agora.getFullYear()
+      );
+    }
+
+    // "7" / "30" — dias corridos desde a criação
+    return (Date.now() - criado.getTime()) / 86_400_000 <= Number(periodoFilter);
+  };
+
   const filteredOrders = orders.filter((order) => {
     if (isFullyDelegated(order)) return false;
 
@@ -488,6 +549,11 @@ export default function PedidosPage() {
       order.cliente?.email?.toLowerCase().includes(searchLower);
 
     if (!matchesSearch) return false;
+
+    // Status e período valem pra TODOS os tipos (inclusive "Agendamento"),
+    // senão o filtro de status seria ignorado quando há um filtro de tipo ativo.
+    if (!passaNoStatus(order)) return false;
+    if (!noPeriodo(order)) return false;
 
     // Regra dos 30 dias: com agendamento a mais de 30 dias, o pedido fica de
     // fora de Geral/Serviços/Produtos e só aparece no filtro "Agendamento".
@@ -1639,6 +1705,57 @@ export default function PedidosPage() {
             Agendamento
           </Button>
         </div>
+      </div>
+
+      {/* Filtros de status e período */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-[190px] rounded-xl border-white/10 bg-white/[0.02] text-white">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="border-white/10 bg-[#0f0f0f] text-white">
+            <SelectItem value="todos">Todos os status</SelectItem>
+            <SelectItem value="abertos">Em aberto</SelectItem>
+            <SelectItem value="pendente">Pendente</SelectItem>
+            <SelectItem value="orcamento_enviado">Orçamento Enviado</SelectItem>
+            <SelectItem value="em_andamento">Em Andamento</SelectItem>
+            <SelectItem value="pronto">Pronto</SelectItem>
+            <SelectItem value="entregue">Entregue</SelectItem>
+            <SelectItem value="concluido">Concluído</SelectItem>
+            <SelectItem value="cancelado">Cancelado</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <Select value={periodoFilter} onValueChange={setPeriodoFilter}>
+          <SelectTrigger className="w-[175px] rounded-xl border-white/10 bg-white/[0.02] text-white">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="border-white/10 bg-[#0f0f0f] text-white">
+            <SelectItem value="qualquer">Qualquer data</SelectItem>
+            <SelectItem value="hoje">Criados hoje</SelectItem>
+            <SelectItem value="7">Últimos 7 dias</SelectItem>
+            <SelectItem value="30">Últimos 30 dias</SelectItem>
+            <SelectItem value="mes">Este mês</SelectItem>
+          </SelectContent>
+        </Select>
+
+        {(statusFilter !== "todos" || periodoFilter !== "qualquer") && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setStatusFilter("todos");
+              setPeriodoFilter("qualquer");
+            }}
+            className="rounded-xl border-white/10 text-white/60 hover:bg-white/[0.04] hover:text-white"
+          >
+            Limpar filtros
+          </Button>
+        )}
+
+        <span className="ml-auto text-sm text-white/40">
+          {filteredOrders.length} de {orders.length} pedidos
+        </span>
       </div>
 
       {/* Orders List */}
