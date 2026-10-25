@@ -46,6 +46,26 @@ Razão de usar SP nos dois lados em vez do fuso local: um admin com o notebook e
 
 Linhas antigas (gravadas como meia-noite UTC) ficam com a data um dia antes no chip — limitação conhecida, **não** migrar dado de produção.
 
+### Decisão pós-implementação: marcador explícito `orders.is_scheduled`
+
+A regra "toda data = agendamento" **não sobreviveu ao teste real**: o checkout já grava
+`scheduled_date` em quase todo pedido (a Data de Início vem preenchida), então tudo aparecia
+como agendamento — selo "Atrasado" em pedido antigo e concluído, filtro Agendamento lotado,
+9 lembretes de serviço já entregue.
+
+Regra nova (migration `20261025000003`): agendamento é **escolha do admin**, marcada em
+`orders.is_scheduled` (padrão `false`). A RPC só materializa lembrete de pedido marcado **e**
+não finalizado; no cliente, `agendamentoDoPedido(order)` é a única porta de entrada — devolve
+`null` se `!is_scheduled` ou se o status está em `FINALIZED_STATUSES`.
+
+Onde se marca: caixa "É um agendamento" no dialog de Novo Pedido (desligada por padrão, só
+habilita com data escolhida) e caixa idêntica no dialog de Editar/Agendar (é por lá que os
+pedidos já existentes são marcados). A Data de Início continua funcionando exatamente como
+antes — o marcador é aditivo, nunca apaga nada.
+
+Efeito colateral esperado: ao aplicar, todos os pedidos viram `is_scheduled = false` e a
+central de notificações zera. É intencional.
+
 ## Review Focus
 
 Estas são as 5 condições que o texto da spec não exercita e que mais quebram na mão de quem usa:
@@ -443,7 +463,7 @@ git commit -m "feat(agendamento): sino de notificacoes + modal no layout do admi
 
 **Files:**
 - Modify: `app/private/pedidos/page.tsx`
-- Modify: `app/checkout/page.tsx` (4 pontos que gravam `scheduled_date`)
+- ~~Modify: `app/checkout/page.tsx`~~ — descartado, ver Step 5 (datetime-local, já correto)
 
 **Interfaces:**
 - Consumes: tudo de `lib/agendamento.ts` (Task 1); estado existente `typeFilter`, `orders`, `filteredOrders`, dialog `newOrderDialogOpen`.
@@ -496,9 +516,13 @@ No dialog de Novo Pedido, logo abaixo do `Input type="date"` do "Data de Início
 E na linha do insert dos itens (`scheduled_date: orderScheduledDate || null`) passa a ser
 `orderScheduledDate ? dataParaISO(orderScheduledDate) : null`.
 
-- [ ] **Step 5: Normalizar o checkout**
+- [x] **Step 5: Normalizar o checkout — CANCELADO após checagem**
 
-Em `app/checkout/page.tsx`, os 4 usos de `new Date(scheduledDate).ISOString()` viram `dataParaISO(scheduledDate)` (import de `@/lib/agendamento`). Os fallbacks `: new Date().toISOString()` permanecem como estão.
+Checado em `app/checkout/page.tsx:122-127`: `scheduledDate` do checkout é **datetime-local**
+(`YYYY-MM-DDTHH:mm`, do `<input type="datetime-local">`), não date-only.
+`new Date("2026-11-01T14:30")` é interpretado como horário **local** pelo ES e gravado como
+instante correto — já está certo, e `dataParaISO` lançaria `Error("Data inválida")` nele.
+**Nenhuma alteração em `app/checkout/page.tsx`**; os 4 call sites permanecem como estão.
 
 - [ ] **Step 6: Abrir o pedido via `?pedido=`**
 
