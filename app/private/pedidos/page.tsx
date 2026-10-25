@@ -29,6 +29,7 @@ import {
   ImagePlus,
   Building2,
   Calendar,
+  LayoutGrid,
 } from "lucide-react";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { sendOrderEmail } from "@/lib/email";
@@ -179,6 +180,23 @@ function sendWhatsAppNotification(phone: string | null, message: string) {
     description: `Mensagem seria enviada para ${phone || "cliente"}`,
   });
 }
+
+/**
+ * Tipos do filtro de pedido. A pílula deslizante herda a cor de cada tipo,
+ * então o estado ativo continua codificado por cor — só que agora dentro de
+ * uma trilha única, em vez de quatro botões retangulares soltos.
+ */
+const TIPOS_PEDIDO = [
+  { valor: "all", rotulo: "Geral", icone: LayoutGrid, cor: "#E30613" },
+  { valor: "servico", rotulo: "Serviços", icone: Wrench, cor: "#E30613" },
+  { valor: "produto", rotulo: "Produtos", icone: Package, cor: "#C9A84C" },
+  {
+    valor: "agendamento",
+    rotulo: "Agendamento",
+    icone: Calendar,
+    cor: "#8B5CF6",
+  },
+] as const;
 
 export default function PedidosPage() {
   const [orders, setOrders] = useState<Order[]>([]);
@@ -1632,6 +1650,15 @@ export default function PedidosPage() {
     });
   };
 
+  // Pílula do filtro de tipo: as colunas são iguais (grid-cols-4), então o
+  // indicador ocupa exatamente 1/4 da trilha em qualquer largura — sem medir
+  // nada no cliente e sem dessincronizar em resize.
+  const indiceTipo = Math.max(
+    0,
+    TIPOS_PEDIDO.findIndex((t) => t.valor === typeFilter)
+  );
+  const tipoAtivo = TIPOS_PEDIDO[indiceTipo] ?? TIPOS_PEDIDO[0];
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1649,113 +1676,168 @@ export default function PedidosPage() {
         </Button>
       </div>
 
-      {/* Search & Filters */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="relative max-w-md flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por ID, cliente, telefone..."
-            className="rounded-xl border-white/10 bg-white/[0.02] pl-10 text-white placeholder:text-white/30"
-          />
+      {/* Painel único: busca + filtro de tipo + status/período */}
+      <div className="rounded-2xl border border-white/[0.08] bg-gradient-to-b from-white/[0.055] to-white/[0.015] p-3 shadow-[0_24px_50px_-35px_rgba(0,0,0,0.95)] sm:p-4">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar por ID, cliente, telefone..."
+              className="h-11 rounded-xl border-white/10 bg-black/30 pl-10 pr-9 text-white placeholder:text-white/30 focus-visible:border-[#E30613]/60 focus-visible:ring-[#E30613]/25"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Limpar busca"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <div
+            role="group"
+            aria-label="Filtrar por tipo de pedido"
+            className="relative grid grid-cols-4 rounded-full border border-white/10 bg-black/30 p-1"
+          >
+            {/* Pílula deslizante: sem gutter entre as colunas, então cada célula
+                ocupa exatamente 1/4 da trilha e a pílula anda 100% do próprio
+                tamanho por clique — sem medir nada no cliente. */}
+            <span
+              aria-hidden
+              className="absolute inset-y-1 left-1 w-[calc((100%_-_0.5rem)_/_4)] rounded-full transition-all duration-300 ease-out"
+              style={{
+                transform: `translateX(${indiceTipo * 100}%)`,
+                backgroundColor: tipoAtivo.cor,
+                boxShadow: `0 8px 22px -10px ${tipoAtivo.cor}`,
+              }}
+            />
+
+            {TIPOS_PEDIDO.map((tipo) => {
+              const Icone = tipo.icone;
+              const ativo = typeFilter === tipo.valor;
+
+              return (
+                <button
+                  key={tipo.valor}
+                  type="button"
+                  onClick={() => setTypeFilter(tipo.valor)}
+                  aria-pressed={ativo}
+                  className={`relative z-10 flex min-w-0 items-center justify-center gap-1 rounded-full px-0.5 py-2 text-[11px] font-medium transition-colors duration-200 sm:gap-1.5 sm:px-3 sm:text-[13px] ${
+                    ativo ? "text-white" : "text-white/45 hover:text-white/85"
+                  }`}
+                >
+                  <Icone className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
+                  <span className="truncate">{tipo.rotulo}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex gap-2">
-          <Button
-            onClick={() => setTypeFilter("all")}
-            className={`rounded-xl ${
-              typeFilter === "all"
-                ? "bg-[#E30613] text-white"
-                : "bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
-            }`}
-          >
-            Geral
-          </Button>
-          <Button
-            onClick={() => setTypeFilter("servico")}
-            className={`rounded-xl ${
-              typeFilter === "servico"
-                ? "bg-[#E30613] text-white"
-                : "bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
-            }`}
-          >
-            <Wrench className="mr-1 h-3 w-3" />
-            Serviços
-          </Button>
-          <Button
-            onClick={() => setTypeFilter("produto")}
-            className={`rounded-xl ${
-              typeFilter === "produto"
-                ? "bg-[#C9A84C] text-black"
-                : "bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
-            }`}
-          >
-            <Package className="mr-1 h-3 w-3" />
-            Produtos
-          </Button>
-          <Button
-            onClick={() => setTypeFilter("agendamento")}
-            className={`rounded-xl ${
-              typeFilter === "agendamento"
-                ? "bg-[#8B5CF6] text-white"
-                : "bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
-            }`}
-          >
-            <Calendar className="mr-1 h-3 w-3" />
-            Agendamento
-          </Button>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
+          {/* Status */}
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger
+              className={`h-auto min-h-[44px] w-auto gap-2 rounded-xl px-3.5 py-1.5 text-left transition-colors ${
+                statusFilter === "todos"
+                  ? "border-white/10 bg-black/30 hover:border-white/25"
+                  : "border-[#E30613]/45 bg-[#E30613]/10"
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    statusFilter === "todos"
+                      ? "bg-white/25"
+                      : "bg-[#E30613] shadow-[0_0_8px_#E30613]"
+                  }`}
+                />
+                <span className="flex flex-col items-start leading-none">
+                  <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-white/35">
+                    Status
+                  </span>
+                  <SelectValue className="mt-1.5 max-w-[150px] truncate text-[13px] font-medium text-white" />
+                </span>
+              </div>
+            </SelectTrigger>
+            <SelectContent className="border-white/10 bg-[#0f0f0f] text-white">
+              <SelectItem value="todos">Todos os status</SelectItem>
+              <SelectItem value="abertos">Em aberto</SelectItem>
+              <SelectItem value="pendente">Pendente</SelectItem>
+              <SelectItem value="orcamento_enviado">Orçamento Enviado</SelectItem>
+              <SelectItem value="em_andamento">Em Andamento</SelectItem>
+              <SelectItem value="pronto">Pronto</SelectItem>
+              <SelectItem value="entregue">Entregue</SelectItem>
+              <SelectItem value="concluido">Concluído</SelectItem>
+              <SelectItem value="cancelado">Cancelado</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {/* Período */}
+          <Select value={periodoFilter} onValueChange={setPeriodoFilter}>
+            <SelectTrigger
+              className={`h-auto min-h-[44px] w-auto gap-2 rounded-xl px-3.5 py-1.5 text-left transition-colors ${
+                periodoFilter === "qualquer"
+                  ? "border-white/10 bg-black/30 hover:border-white/25"
+                  : "border-[#E30613]/45 bg-[#E30613]/10"
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    periodoFilter === "qualquer"
+                      ? "bg-white/25"
+                      : "bg-[#E30613] shadow-[0_0_8px_#E30613]"
+                  }`}
+                />
+                <span className="flex flex-col items-start leading-none">
+                  <span className="text-[9px] font-semibold uppercase tracking-[0.18em] text-white/35">
+                    Período
+                  </span>
+                  <SelectValue className="mt-1.5 max-w-[140px] truncate text-[13px] font-medium text-white" />
+                </span>
+              </div>
+            </SelectTrigger>
+            <SelectContent className="border-white/10 bg-[#0f0f0f] text-white">
+              <SelectItem value="qualquer">Qualquer data</SelectItem>
+              <SelectItem value="hoje">Criados hoje</SelectItem>
+              <SelectItem value="7">Últimos 7 dias</SelectItem>
+              <SelectItem value="30">Últimos 30 dias</SelectItem>
+              <SelectItem value="mes">Este mês</SelectItem>
+            </SelectContent>
+          </Select>
+
+          {(statusFilter !== "todos" || periodoFilter !== "qualquer") && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setStatusFilter("todos");
+                setPeriodoFilter("qualquer");
+              }}
+              className="h-11 rounded-xl border-white/10 px-3.5 text-[13px] text-white/55 hover:border-white/25 hover:bg-white/[0.06] hover:text-white"
+            >
+              <X className="mr-1.5 h-3.5 w-3.5" />
+              Limpar filtros
+            </Button>
+          )}
+
+          <div className="ml-auto flex items-baseline gap-1.5 pl-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/30">
+              Resultado
+            </span>
+            <span className="font-montserrat text-sm font-bold tabular-nums text-white">
+              {filteredOrders.length}
+            </span>
+            <span className="text-xs tabular-nums text-white/30">
+              de {orders.length}
+            </span>
+          </div>
         </div>
-      </div>
-
-      {/* Filtros de status e período */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[190px] rounded-xl border-white/10 bg-white/[0.02] text-white">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="border-white/10 bg-[#0f0f0f] text-white">
-            <SelectItem value="todos">Todos os status</SelectItem>
-            <SelectItem value="abertos">Em aberto</SelectItem>
-            <SelectItem value="pendente">Pendente</SelectItem>
-            <SelectItem value="orcamento_enviado">Orçamento Enviado</SelectItem>
-            <SelectItem value="em_andamento">Em Andamento</SelectItem>
-            <SelectItem value="pronto">Pronto</SelectItem>
-            <SelectItem value="entregue">Entregue</SelectItem>
-            <SelectItem value="concluido">Concluído</SelectItem>
-            <SelectItem value="cancelado">Cancelado</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={periodoFilter} onValueChange={setPeriodoFilter}>
-          <SelectTrigger className="w-[175px] rounded-xl border-white/10 bg-white/[0.02] text-white">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent className="border-white/10 bg-[#0f0f0f] text-white">
-            <SelectItem value="qualquer">Qualquer data</SelectItem>
-            <SelectItem value="hoje">Criados hoje</SelectItem>
-            <SelectItem value="7">Últimos 7 dias</SelectItem>
-            <SelectItem value="30">Últimos 30 dias</SelectItem>
-            <SelectItem value="mes">Este mês</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {(statusFilter !== "todos" || periodoFilter !== "qualquer") && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setStatusFilter("todos");
-              setPeriodoFilter("qualquer");
-            }}
-            className="rounded-xl border-white/10 text-white/60 hover:bg-white/[0.04] hover:text-white"
-          >
-            Limpar filtros
-          </Button>
-        )}
-
-        <span className="ml-auto text-sm text-white/40">
-          {filteredOrders.length} de {orders.length} pedidos
-        </span>
       </div>
 
       {/* Orders List */}
