@@ -24,6 +24,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import NotificationsBell from "@/components/admin/NotificationsBell";
 
 const adminNavLinks: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; disabled?: boolean; badge?: boolean }[] = [
   { href: "/private/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -322,6 +323,7 @@ export default function PrivateLayout({
 
           {/* User section */}
           <div className="border-t border-white/[0.06] p-4">
+            <NotificationsBell />
             <div className="mb-3 flex items-center gap-3 rounded-xl bg-white/[0.02] px-4 py-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E30613]/20">
                 <span className="text-xs font-bold text-[#E30613]">
