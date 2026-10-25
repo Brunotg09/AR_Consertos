@@ -147,6 +147,8 @@ interface Order {
   notes: string | null;
   created_at: string;
   updated_at: string;
+  /** Marcador explícito de que ESTE pedido é um agendamento (não é automático). */
+  is_scheduled: boolean;
   cliente?: Cliente;
   items?: OrderItem[];
   service_orders?: ServiceOrder[];
@@ -190,6 +192,10 @@ export default function PedidosPage() {
   const [agendamentoOrderId, setAgendamentoOrderId] = useState<string | null>(null);
   const [agendamentoData, setAgendamentoData] = useState("");
   const [agendamentoSalvando, setAgendamentoSalvando] = useState(false);
+  /** Marcação de agendamento no form de Novo Pedido (fica desligada por padrão). */
+  const [agendamentoMarcado, setAgendamentoMarcado] = useState(false);
+  /** Marcação de agendamento no dialog de editar (reflete orders.is_scheduled). */
+  const [agendamentoEditMarcado, setAgendamentoEditMarcado] = useState(false);
 
   // Dialogs
   const [newOrderDialogOpen, setNewOrderDialogOpen] = useState(false);
@@ -455,6 +461,21 @@ export default function PedidosPage() {
   };
 
   // Filtered lists
+  const FINALIZED_STATUSES = ["concluido", "cancelado", "pronto", "entregue"];
+
+  /**
+   * Data de agendamento do pedido — só existe quando o admin MARCOU o pedido
+   * como agendamento (`orders.is_scheduled`) e o pedido ainda não foi finalizado.
+   *
+   * Sem o marcador, uma data qualquer (ex.: a que o checkout grava sozinho em
+   * todo pedido) nunca vira filtro "Agendamento", selo ou lembrete.
+   */
+  const agendamentoDoPedido = (order: Order): string | null => {
+    if (!order.is_scheduled) return null;
+    if (FINALIZED_STATUSES.includes(order.status)) return null;
+    return dataAgendamento(order.items || []);
+  };
+
   const filteredOrders = orders.filter((order) => {
     if (isFullyDelegated(order)) return false;
 
@@ -470,7 +491,7 @@ export default function PedidosPage() {
 
     // Regra dos 30 dias: com agendamento a mais de 30 dias, o pedido fica de
     // fora de Geral/Serviços/Produtos e só aparece no filtro "Agendamento".
-    const agendamento = dataAgendamento(order.items || []);
+    const agendamento = agendamentoDoPedido(order);
 
     if (typeFilter === "agendamento") {
       // Todos com data: futuros, dentro de 30 dias e atrasados
@@ -587,8 +608,6 @@ export default function PedidosPage() {
     "entregue",
     "concluido",
   ] as const;
-
-  const FINALIZED_STATUSES = ["concluido", "cancelado", "pronto", "entregue"];
 
   const getItemBorderColor = (item: OrderItem) => {
     if (item.item_type === "produto") return "border-l-[#C9A84C]";
@@ -852,6 +871,9 @@ export default function PedidosPage() {
           payment_method: orderPaymentMethod || null,
           total,
           notes: orderNotes || null,
+          // Só vira "agendamento" se o admin marcou E escolheu uma data.
+          // Sem marcação, a Data de Início continua funcionando como sempre.
+          is_scheduled: agendamentoMarcado && !!orderScheduledDate,
         }])
         .select("id")
         .single();
@@ -950,33 +972,49 @@ export default function PedidosPage() {
     setOrderPaymentMethod("");
     setOrderNotes("");
     setOrderScheduledDate("");
+    setAgendamentoMarcado(false);
   };
 
-  // Agendamento: editar depois de criado. Atualiza TODOS os itens do pedido,
-  // que é como o form de criação grava (a data do pedido é a mesma pra tudo).
+  // Agendamento: editar depois de criado. O MARCADOR mora em orders.is_scheduled
+  // e a DATA nos itens (que é como o form de criação grava).
   const abrirAgendamentoDialog = (order: Order) => {
+    // Prefe a data que já existe nos itens, mesmo sem marcação — aí basta ligar
+    // a caixa para transformar a Data de Início em agendamento de verdade.
     const data = dataAgendamento(order.items || []);
     setAgendamentoOrderId(order.id);
     setAgendamentoData((data ? dataSP(data) : null) || "");
+    setAgendamentoEditMarcado(!!order.is_scheduled);
     setAgendamentoDialogOpen(true);
   };
 
   const salvarAgendamento = async () => {
     if (!agendamentoOrderId) return;
 
+    if (agendamentoEditMarcado && !agendamentoData) {
+      toast.error("Escolha a data do agendamento");
+      return;
+    }
+
     setAgendamentoSalvando(true);
     try {
+      const { error: pedidoError } = await supabase
+        .from("orders")
+        .update({ is_scheduled: agendamentoEditMarcado })
+        .eq("id", agendamentoOrderId);
+      if (pedidoError) throw pedidoError;
+
       const { error } = await supabase
         .from("order_items")
         .update({
           scheduled_date: agendamentoData ? dataParaISO(agendamentoData) : null,
         })
         .eq("order_id", agendamentoOrderId);
-
       if (error) throw error;
 
       toast.success(
-        agendamentoData ? "Agendamento atualizado" : "Agendamento removido"
+        agendamentoEditMarcado
+          ? "Agendamento salvo"
+          : "Pedido não é mais agendamento"
       );
       setAgendamentoDialogOpen(false);
       fetchOrders();
@@ -1617,7 +1655,7 @@ export default function PedidosPage() {
           filteredOrders.map((order) => {
             const paymentSummary = getPaymentSummary(order.items || []);
             const isExpanded = expandedOrder === order.id;
-            const agendamentoData = dataAgendamento(order.items || []);
+            const agendamentoData = agendamentoDoPedido(order);
             const situacaoAgendamento = situacaoDoSelo(agendamentoData);
 
             return (
@@ -2541,12 +2579,31 @@ export default function PedidosPage() {
               <Input
                 type="date"
                 value={orderScheduledDate}
-                onChange={(e) => setOrderScheduledDate(e.target.value)}
+                onChange={(e) => {
+                  setOrderScheduledDate(e.target.value);
+                  // Sem data não existe agendamento — desliga a marcação junto
+                  if (!e.target.value) setAgendamentoMarcado(false);
+                }}
                 className="rounded-xl border-white/10 bg-white/[0.02] text-white"
               />
+
+              <label className="flex cursor-pointer items-center gap-2 pt-1">
+                <input
+                  type="checkbox"
+                  checked={agendamentoMarcado}
+                  disabled={!orderScheduledDate}
+                  onChange={(e) => setAgendamentoMarcado(e.target.checked)}
+                  className="h-4 w-4 accent-[#E30613]"
+                />
+                <span className="text-sm text-white/70">
+                  É um agendamento (visita marcada)
+                </span>
+              </label>
+
               <p className="text-xs text-white/40">
-                Define o agendamento: com mais de 30 dias o pedido fica só no filtro
-                &quot;Agendamento&quot;. Faltando 7 dias você recebe um lembrete.
+                Só pedidos com essa marcação entram no filtro &quot;Agendamento&quot; e
+                geram lembrete 7 dias antes. Desligado, a Data de Início continua
+                funcionando como sempre.
               </p>
             </div>
           </div>
@@ -2579,21 +2636,38 @@ export default function PedidosPage() {
           <DialogHeader>
             <DialogTitle className="text-white">Agendamento do pedido</DialogTitle>
             <DialogDescription className="text-white/50">
-              Define quando o serviço acontece e quando o pedido volta a aparecer
-              no filtro Geral.
+              Marque o pedido e escolha o dia. Desmarcado, ele fica só com a Data
+              de Início e não gera lembrete.
             </DialogDescription>
           </DialogHeader>
 
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 transition-colors hover:border-white/20">
+            <input
+              type="checkbox"
+              checked={agendamentoEditMarcado}
+              onChange={(e) => setAgendamentoEditMarcado(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#E30613]"
+            />
+            <span className="text-sm text-white">
+              <span className="block font-medium">É um agendamento</span>
+              <span className="mt-0.5 block text-xs text-white/50">
+                Entra no filtro &quot;Agendamento&quot;, mostra o selo de data e gera
+                lembrete 7 dias antes.
+              </span>
+            </span>
+          </label>
+
           <div className="space-y-2">
-            <Label className="text-white/70">Data de agendamento</Label>
+            <Label className="text-white/70">Data</Label>
             <Input
               type="date"
               value={agendamentoData}
+              disabled={!agendamentoEditMarcado}
               onChange={(e) => setAgendamentoData(e.target.value)}
-              className="rounded-xl border-white/10 bg-white/[0.02] text-white"
+              className="rounded-xl border-white/10 bg-white/[0.02] text-white disabled:opacity-50"
             />
             <p className="text-xs text-white/40">
-              Deixe vazio para remover o agendamento do pedido.
+              Desmarcado, o pedido mantém a Data de Início de antes — nada é apagado.
             </p>
           </div>
 

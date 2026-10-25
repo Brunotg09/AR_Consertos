@@ -5,8 +5,8 @@ import { sendPushToUsers } from "@/lib/push-server";
 /**
  * POST /api/notifications/cron/schedule-reminders
  *
- * Chamado pelo pg_cron (pg_net) uma vez por dia com o header `x-cron-secret`.
- * Faz duas coisas, nesta ordem:
+ * Chamado uma vez por dia pelo cron — pg_cron (pg_net) do Supabase ou o
+ * Vercel Cron, ambos com o mesmo segredo. Faz duas coisas, nesta ordem:
  *   1. roda `sync_schedule_notifications()` (materializa/apaga os lembretes);
  *   2. manda Web Push para as linhas com `push_sent_at` nulo e as marca como
  *      enviadas — inclusive as de quem não tem subscription, para não re-tentar
@@ -18,7 +18,14 @@ import { sendPushToUsers } from "@/lib/push-server";
  */
 export async function POST(req: Request) {
   try {
-    const header = req.headers.get("x-cron-secret");
+    // Dois formatos aceitos: `x-cron-secret` (pg_cron via pg_net) e
+    // `Authorization: Bearer` (Vercel Cron, que manda esse header automático
+    // quando CRON_SECRET está no ambiente). Mesmo valor nos dois.
+    const header =
+      req.headers.get("x-cron-secret") ??
+      (req.headers.get("authorization") || "")
+        .replace(/^Bearer\s+/i, "")
+        .trim();
     const esperado = process.env.CRON_SECRET;
 
     if (!header || !esperado || header !== esperado) {
