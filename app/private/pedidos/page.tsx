@@ -28,6 +28,7 @@ import {
   Upload,
   ImagePlus,
   Building2,
+  Calendar,
 } from "lucide-react";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { sendOrderEmail } from "@/lib/email";
@@ -61,8 +62,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { format } from "date-fns";
+import { format, parse } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import {
+  dataAgendamento,
+  dataParaISO,
+  dataSP,
+  estaOcultoDoGeral,
+  situacaoDoSelo,
+} from "@/lib/agendamento";
 import { useServices } from "@/hooks/useServices";
 import { generateOSPDF, generateSingleItemOSPDF, PDFCliente, PDFOrder, PDFOrderItem } from "@/lib/generateOSPDF";
 import PassarParaParceiroDialog from "@/components/admin/PassarParaParceiroDialog";
@@ -174,8 +182,14 @@ export default function PedidosPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "servico" | "produto">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "servico" | "produto" | "agendamento">("all");
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
+
+  // Agendamento (editar depois de criado)
+  const [agendamentoDialogOpen, setAgendamentoDialogOpen] = useState(false);
+  const [agendamentoOrderId, setAgendamentoOrderId] = useState<string | null>(null);
+  const [agendamentoData, setAgendamentoData] = useState("");
+  const [agendamentoSalvando, setAgendamentoSalvando] = useState(false);
 
   // Dialogs
   const [newOrderDialogOpen, setNewOrderDialogOpen] = useState(false);
@@ -406,6 +420,24 @@ export default function PedidosPage() {
     fetchPartners();
   }, [fetchOrders, fetchClientes, fetchProductos, fetchProfiles, fetchPartners]);
 
+  // Vindo do sino: /private/pedidos?pedido=<id> — expande e rola até o cartão.
+  // window.location.search de propósito: useSearchParams() exige <Suspense> no build do Next 13.5.
+  useEffect(() => {
+    const pedido = new URLSearchParams(window.location.search).get("pedido");
+    if (!pedido) return;
+
+    setExpandedOrder(pedido);
+    if (loading) return;
+
+    const timer = setTimeout(() => {
+      document
+        .getElementById(`pedido-${pedido}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [loading]);
+
   // Pedido totalmente delegado (todos os itens são serviços com parceiro) → some da lista
   const isFullyDelegated = (order: (typeof orders)[number]) => {
     const items = order.items || [];
@@ -435,6 +467,18 @@ export default function PedidosPage() {
       order.cliente?.email?.toLowerCase().includes(searchLower);
 
     if (!matchesSearch) return false;
+
+    // Regra dos 30 dias: com agendamento a mais de 30 dias, o pedido fica de
+    // fora de Geral/Serviços/Produtos e só aparece no filtro "Agendamento".
+    const agendamento = dataAgendamento(order.items || []);
+
+    if (typeFilter === "agendamento") {
+      // Todos com data: futuros, dentro de 30 dias e atrasados
+      return !!agendamento;
+    }
+
+    if (estaOcultoDoGeral(agendamento)) return false;
+
     if (typeFilter === "all") return true;
 
     const hasServico = (order.items || []).some((i) => i.item_type === "servico");
@@ -490,6 +534,23 @@ export default function PedidosPage() {
       style: "currency",
       currency: "BRL",
     }).format(value);
+  };
+
+  // Datas de agendamento SEMPRE passam por dataSP (America/Sao_Paulo) antes de
+  // formatar: um date-only parseado como meia-noite UTC mostra o dia anterior
+  // em UTC-3. new Date(valor) cru está proibido aqui.
+  const formatarDia = (valor: string | null) => {
+    const dia = dataSP(valor);
+    if (!dia) return "";
+    return format(parse(dia, "yyyy-MM-dd", new Date()), "dd/MM");
+  };
+
+  const formatarDiaLongo = (valor: string | null) => {
+    const dia = dataSP(valor);
+    if (!dia) return "";
+    return format(parse(dia, "yyyy-MM-dd", new Date()), "dd 'de' MMMM 'de' yyyy", {
+      locale: ptBR,
+    });
   };
 
   const getStatusColor = (status: string) => {
@@ -848,7 +909,7 @@ export default function PedidosPage() {
         amount_paid: 0,
         product_category: item.type === "produto" ? products.find(p => p.id.toString() === item.id)?.category : null,
         product_condition: item.type === "produto" ? products.find(p => p.id.toString() === item.id)?.condition : null,
-        scheduled_date: orderScheduledDate || null,
+        scheduled_date: orderScheduledDate ? dataParaISO(orderScheduledDate) : null,
       }));
 
       const { error: itemsError } = await supabase
@@ -889,6 +950,41 @@ export default function PedidosPage() {
     setOrderPaymentMethod("");
     setOrderNotes("");
     setOrderScheduledDate("");
+  };
+
+  // Agendamento: editar depois de criado. Atualiza TODOS os itens do pedido,
+  // que é como o form de criação grava (a data do pedido é a mesma pra tudo).
+  const abrirAgendamentoDialog = (order: Order) => {
+    const data = dataAgendamento(order.items || []);
+    setAgendamentoOrderId(order.id);
+    setAgendamentoData((data ? dataSP(data) : null) || "");
+    setAgendamentoDialogOpen(true);
+  };
+
+  const salvarAgendamento = async () => {
+    if (!agendamentoOrderId) return;
+
+    setAgendamentoSalvando(true);
+    try {
+      const { error } = await supabase
+        .from("order_items")
+        .update({
+          scheduled_date: agendamentoData ? dataParaISO(agendamentoData) : null,
+        })
+        .eq("order_id", agendamentoOrderId);
+
+      if (error) throw error;
+
+      toast.success(
+        agendamentoData ? "Agendamento atualizado" : "Agendamento removido"
+      );
+      setAgendamentoDialogOpen(false);
+      fetchOrders();
+    } catch {
+      toast.error("Erro ao salvar agendamento");
+    } finally {
+      setAgendamentoSalvando(false);
+    }
   };
 
   // Payment handling
@@ -1493,6 +1589,17 @@ export default function PedidosPage() {
             <Package className="mr-1 h-3 w-3" />
             Produtos
           </Button>
+          <Button
+            onClick={() => setTypeFilter("agendamento")}
+            className={`rounded-xl ${
+              typeFilter === "agendamento"
+                ? "bg-[#8B5CF6] text-white"
+                : "bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
+            }`}
+          >
+            <Calendar className="mr-1 h-3 w-3" />
+            Agendamento
+          </Button>
         </div>
       </div>
 
@@ -1510,10 +1617,13 @@ export default function PedidosPage() {
           filteredOrders.map((order) => {
             const paymentSummary = getPaymentSummary(order.items || []);
             const isExpanded = expandedOrder === order.id;
+            const agendamentoData = dataAgendamento(order.items || []);
+            const situacaoAgendamento = situacaoDoSelo(agendamentoData);
 
             return (
               <div
                 key={order.id}
+                id={`pedido-${order.id}`}
                 className="rounded-xl border border-white/[0.06] bg-[#0f0f0f] overflow-hidden"
               >
                 {/* Order Card Header */}
@@ -1552,6 +1662,28 @@ export default function PedidosPage() {
                       )}
                     </div>
 
+                    {/* Selo de agendamento */}
+                    {agendamentoData && situacaoAgendamento && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${
+                          situacaoAgendamento === "atrasado" ||
+                          situacaoAgendamento === "hoje"
+                            ? "border-[#E30613]/30 bg-[#E30613]/20 text-[#E30613]"
+                            : situacaoAgendamento === "atencao"
+                            ? "border-yellow-500/30 bg-yellow-500/20 text-yellow-400"
+                            : "border-emerald-500/30 bg-emerald-500/20 text-emerald-400"
+                        }`}
+                        title={`Agendamento: ${formatarDiaLongo(agendamentoData)}`}
+                      >
+                        <Calendar className="h-3 w-3" />
+                        {situacaoAgendamento === "atrasado"
+                          ? "Atrasado"
+                          : situacaoAgendamento === "hoje"
+                          ? "Hoje"
+                          : formatarDia(agendamentoData)}
+                      </span>
+                    )}
+
                     {/* Status */}
                     <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${getStatusColor(order.status)}`}>
                       {getStatusLabel(order.status)}
@@ -1588,10 +1720,31 @@ export default function PedidosPage() {
                       </div>
                     )}
 
+                    {/* Agendamento */}
+                    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-white/[0.02] p-3">
+                      <Calendar className="h-4 w-4 text-white/50" />
+                      <span className="text-sm text-white/70">
+                        {agendamentoData
+                          ? `Agendamento: ${formatarDiaLongo(agendamentoData)}`
+                          : "Sem agendamento"}
+                      </span>
+                      <button
+                        onClick={() => abrirAgendamentoDialog(order)}
+                        className="ml-auto rounded bg-white/[0.06] px-2 py-1 text-xs text-white/60 transition-colors hover:bg-white/[0.1] hover:text-white"
+                      >
+                        {agendamentoData ? "Editar" : "Agendar"}
+                      </button>
+                    </div>
+
                     {/* Items */}
                     <div className="space-y-3">
                       {(order.items || [])
-                        .filter((item) => typeFilter === "all" || item.item_type === typeFilter)
+                        .filter(
+                          (item) =>
+                            typeFilter === "all" ||
+                            typeFilter === "agendamento" ||
+                            item.item_type === typeFilter
+                        )
                         .filter((item) => {
                           if (item.item_type !== "servico") return true;
                           const hasSO =
@@ -2391,6 +2544,10 @@ export default function PedidosPage() {
                 onChange={(e) => setOrderScheduledDate(e.target.value)}
                 className="rounded-xl border-white/10 bg-white/[0.02] text-white"
               />
+              <p className="text-xs text-white/40">
+                Define o agendamento: com mais de 30 dias o pedido fica só no filtro
+                &quot;Agendamento&quot;. Faltando 7 dias você recebe um lembrete.
+              </p>
             </div>
           </div>
 
@@ -2411,6 +2568,49 @@ export default function PedidosPage() {
               className="rounded-xl bg-[#E30613] text-white hover:bg-[#E30613]/90"
             >
               {saving ? "Criando..." : "Criar Pedido"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Agendamento Dialog */}
+      <Dialog open={agendamentoDialogOpen} onOpenChange={setAgendamentoDialogOpen}>
+        <DialogContent className="border-white/10 bg-[#0f0f0f] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-white">Agendamento do pedido</DialogTitle>
+            <DialogDescription className="text-white/50">
+              Define quando o serviço acontece e quando o pedido volta a aparecer
+              no filtro Geral.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2">
+            <Label className="text-white/70">Data de agendamento</Label>
+            <Input
+              type="date"
+              value={agendamentoData}
+              onChange={(e) => setAgendamentoData(e.target.value)}
+              className="rounded-xl border-white/10 bg-white/[0.02] text-white"
+            />
+            <p className="text-xs text-white/40">
+              Deixe vazio para remover o agendamento do pedido.
+            </p>
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setAgendamentoDialogOpen(false)}
+              className="rounded-xl border-white/10 text-white/70"
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={salvarAgendamento}
+              disabled={agendamentoSalvando}
+              className="rounded-xl bg-[#E30613] text-white hover:bg-[#E30613]/90"
+            >
+              {agendamentoSalvando ? "Salvando..." : "Salvar"}
             </Button>
           </DialogFooter>
         </DialogContent>
