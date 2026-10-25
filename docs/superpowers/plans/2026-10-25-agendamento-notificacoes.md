@@ -27,8 +27,22 @@
 
 Duas regras fecham isso e **devem ser aplicadas juntas**:
 
-1. **Escrita:** toda escrita a partir de date-only passa por `dataParaISO()` de `lib/agendamento.ts`, que devolve meio-dia local (`"2026-11-01T12:00:00"` → `new Date(...)` → ISO). Meio-dia local cai no mesmo dia em UTC e em São Paulo, então não há ambiguidade.
-2. **Leitura:** o JS sempre usa os componentes **locais** de `new Date(valor)` (`getFullYear/getMonth/getDate`) e o SQL sempre usa `(timezone('America/Sao_Paulo', scheduled_date))::date`. Nunca `CURRENT_DATE` nem `scheduled_date::date` puro.
+1. **Escrita:** toda escrita a partir de date-only passa por `dataParaISO()` de `lib/agendamento.ts`,
+   que devolve literalmente `"{data}T12:00:00-03:00"` (meio-dia fixo em São Paulo — o Brasil não
+   tem horário de verão desde 2019, então `-03:00` é estável). Meio-dia em SP é o mesmo dia em
+   UTC e em SP, então não há ambiguidade, **independente do fuso do navegador**.
+2. **Leitura:** os dois lados calculam o dia **em `America/Sao_Paulo`**, nunca no fuso local:
+   - SQL: `(timezone('America/Sao_Paulo', scheduled_date))::date` e
+     `hoje := (timezone('America/Sao_Paulo', now()))::date`. Nunca `CURRENT_DATE` nem `::date` puro.
+   - JS: `dataSP(valor)` interno de `lib/agendamento.ts`, que faz
+     `new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", ... })` e devolve
+     `YYYY-MM-DD`. **Exceção:** string date-only (`^\d{4}-\d{2}-\d{2}$`) é devolvida como está —
+     ela já é a data pretendida em SP. Nunca use `new Date(dateOnly).getDate()`: o ES parseia
+     date-only como meia-noite UTC e, em UTC-3, isso dá o dia anterior (confirmado na máquina
+     de dev: `new Date('2026-11-01')` → `Sat Oct 31 21:00`).
+
+Razão de usar SP nos dois lados em vez do fuso local: um admin com o notebook em outro fuso
+(verão europeu, por exemplo) enxergaria o mesmo dia que o banco enxerga.
 
 Linhas antigas (gravadas como meia-noite UTC) ficam com a data um dia antes no chip — limitação conhecida, **não** migrar dado de produção.
 
@@ -63,6 +77,7 @@ Estas são as 5 condições que o texto da spec não exercita e que mais quebram
   export function kindDoLembrete(dataISO: string | null, hoje?: Date): LembreteKind | null;
   export function situacaoDoSelo(dataISO: string | null, hoje?: Date): SituacaoSelo | null;
   export function dataParaISO(dataApenas: string): string;
+  export function dataSP(valor: string | null): string | null;
   ```
 
 - [ ] **Step 1: Escrever o script de verificação falhando**
@@ -72,7 +87,7 @@ Crie `scripts/agendamento.check.mjs` importando `../lib/agendamento.ts` (type-st
 ```js
 import assert from "node:assert/strict";
 const { dataAgendamento, diasAte, estaOcultoDoGeral, kindDoLembrete,
-        situacaoDoSelo, dataParaISO } = await import("../lib/agendamento.ts");
+        situacaoDoSelo, dataParaISO, dataSP } = await import("../lib/agendamento.ts");
 
 const hoje = new Date(2026, 9, 25);
 
@@ -106,12 +121,16 @@ assert.equal(situacaoDoSelo("2026-11-01", hoje), "atencao");
 assert.equal(situacaoDoSelo("2026-11-10", hoje), "normal");
 assert.equal(situacaoDoSelo(null, hoje), null);
 
-// dataParaISO: meio-dia local => mesmo dia em UTC e em São Paulo
-assert.equal(new Date(dataParaISO("2026-11-01")).getDate(), 1);
-assert.equal(new Date(dataParaISO("2026-11-01")).getHours(), 12);
+// dataParaISO: meio-dia fixo em São Paulo (-03:00), independente do fuso da máquina
+assert.equal(dataParaISO("2026-11-01"), "2026-11-01T12:00:00-03:00");
 
-// Consistência de fuso: date-only e full-ISO do mesmo dia caem no mesmo dia local
-assert.equal(diasAte("2026-11-01", hoje), diasAte("2026-11-01T15:00:00.000Z", hoje));
+// dataSP: dia em America/Sao_Paulo; date-only é devolvido como está
+assert.equal(dataSP("2026-11-01"), "2026-11-01");
+assert.equal(dataSP(dataParaISO("2026-11-01")), "2026-11-01");
+assert.equal(dataSP("2026-11-01T15:00:00.000Z"), "2026-11-01");  // = meio-dia de SP
+
+// Consistência de fuso: date-only e o ISO gerado por dataParaISO caem no mesmo dia
+assert.equal(diasAte("2026-11-01", hoje), diasAte(dataParaISO("2026-11-01"), hoje));
 
 console.log("agendamento: OK");
 ```
@@ -125,12 +144,20 @@ Expected: falha com `Cannot find module` / erro de import (arquivo não existe).
 
 Corpo inteiro do arquivo — o script já fixa o comportamento. Decisões que o script **não** determina:
 
+- `dataSP(valor)` é a **única** porta de entrada de data: se `valor` casa com
+  `/^\d{4}-\d{2}-\d{2}$/` devolve `valor` como está; senão formata `new Intl.DateTimeFormat("en-CA",
+  { timeZone: "America/Sao_Paulo", year, month: "2-digit", day: "2-digit" })` sobre
+  `new Date(valor)`. `null`/string vazia → `null`. (`en-CA` é o truque: entrega `YYYY-MM-DD`.)
+- `hoje?: Date` com default `new Date()`; **todas** as comparações passam por `dataSP(hoje)`,
+  nunca pelos componentes locais de `Date`.
+- `diasAte(valor, hoje)` = diferença inteira de dias entre as strings `YYYY-MM-DD` de `dataSP`,
+  calculada como `Math.round((Date.UTC(a) - Date.UTC(b)) / 86400000)` — `Date.UTC` sobre uma
+  data-only nunca sofre com horário de verão.
 - `dataAgendamento` devolve a **string original** da menor data (não reformatada), comparando pelo
   timestamp bruto `new Date(a).getTime() - new Date(b).getTime()` — não por `diasAte`, que
   arredonda e empataria itens do mesmo dia.
-- `diasAte` calcula `Math.round((alvo - hoje) / 86400000)` sobre `new Date(y, m, d)` de cada lado — nunca subtraia `Date`s cru (horário de verão quebra).
-- `hoje?: Date` com default `new Date()`; toda função data-only usa `hoje` como referência.
-- `dataParaISO(dataApenas)` valida `/^\d{4}-\d{2}-\d{2}$/` e lança `Error("Data inválida")` se não bater; devolve `new Date(ano, mes-1, dia, 12, 0, 0).toISOString()`.
+- `dataParaISO(dataApenas)` valida `/^\d{4}-\d{2}-\d{2}$/` e lança `Error("Data inválida")` se não
+  bater; devolve literalmente `` `${dataApenas}T12:00:00-03:00` `` (meio-dia fixo em SP).
 
 - [ ] **Step 4: Rodar e confirmar que passa**
 
