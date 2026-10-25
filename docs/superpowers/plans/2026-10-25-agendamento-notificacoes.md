@@ -66,6 +66,37 @@ antes — o marcador é aditivo, nunca apaga nada.
 Efeito colateral esperado: ao aplicar, todos os pedidos viram `is_scheduled = false` e a
 central de notificações zera. É intencional.
 
+### Decisão pós-implementação 2: "remover notificação" é descarte, não DELETE
+
+Pedido do usuário: *"poder deletar as notificações pra não ficar muita coisa"*.
+`schedule_notifications` é **materializada** — a sync (cron diário ou ao abrir o painel)
+recria tudo o que estiver elegível, então um `DELETE` sumiria e voltaria no sync seguinte.
+
+Solução (migration `20261025000004`): tabela `schedule_dismissals`, chave
+`(user_id, order_item_id, kind)`. O descarte vale para **aquele tipo** de lembrete — se a
+data mudar ou o lembrete escalar (`proxima_semana → hoje → atrasado`), o `kind` muda, a
+linha descartada não casa e ele volta a aparecer (junto com push novo, porque a sync já
+zera `push_sent_at`/`read_at` quando o `kind` muda). Ao remover, a linha também recebe
+`read_at`/`push_sent_at = now()` para o cron não mandar o mesmo aviso para o celular.
+
+A RPC **não** foi alterada por causa disso — é a tabela nova que absorve a decisão.
+
+### Decisão pós-implementação 3: contexto do pedido vem do cliente, não da RPC
+
+A notificação original dizia só *"O agendamento de VENTILADOR passou em 06/06"* — sem
+cliente nem pedido, dava pra entender. Como `orders.cliente_id → clientes.nome` já está
+disponível, o hook faz **uma** query extra (`orders: id, total, status, cliente:clientes(nome)`)
+e o card do sino mostra `#386E · Josefa vó · R$ 600,00` + selo de status. Prefiri enriquecer
+no cliente a congelar nome/valor na tabela: se o cliente for renomeado, o card acompanha.
+
+### Decisão pós-implementação 4: filtros de status e período
+
+Abaixo do filtro de tipo (Geral/Serviços/Produtos/Agendamento), dois selects novos:
+**status** (`todos` / `abertos` / cada valor de `orders.status`) e **período** (qualquer /
+hoje / 7 dias / 30 dias / este mês, pela `created_at`). Ambos valem para **todos** os tipos,
+inclusive "Agendamento" — por isso são aplicados **antes** do ramo de tipo, senão o filtro de
+status seria ignorado quando houvesse tipo ativo.
+
 ## Review Focus
 
 Estas são as 5 condições que o texto da spec não exercita e que mais quebram na mão de quem usa:
