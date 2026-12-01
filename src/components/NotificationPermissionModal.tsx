@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Bell, BellRing, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -20,11 +21,16 @@ import {
  *
  * Sem isto, o navegador fica eternamente em `permission = "default"` e o
  * teste de push encontra `sent: 0` (nenhum dispositivo "permitiu").
- * Fluxo: só aparece para usuário logado, com suporte real a push
+ * Fluxo: só aparece para usuário logado, nas rotas /historico, /private
+ * e /parceiro (nunca na home), com suporte real a push
  * (Notification + serviceWorker + PushManager), permissão pendente e sem
  * recusa/ativação recente gravada no localStorage. Ao ativar, reutiliza
  * registerPushNotification() (SW /push-sw.js + VAPID + upsert em
  * push_subscriptions).
+ *
+ * Com permissão já concedida, NÃO abre modal: faz só a reinscrição
+ * silenciosa (1x/dia), que é o que devolve a subscription ao aparelho
+ * que tinha sido sobrescrito pelo outro dispositivo.
  */
 
 const STORAGE_KEY = "ar_consertos_push_prompt";
@@ -32,6 +38,23 @@ const STORAGE_KEY = "ar_consertos_push_prompt";
 const REASK_AFTER_DAYS = 14;
 /** Espera antes de abrir, para não competir com o primeiro paint nem com o CookieBanner. */
 const SHOW_DELAY_MS = 6000;
+/** Chave da reinscrição silenciosa (1 vez por dia por aparelho). */
+const SYNC_KEY = "ar_consertos_push_sync_at";
+const SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Onde o pedido pode aparecer: histórico do cliente, painel admin e área
+ * do parceiro. NÃO aparece na home nem nas páginas públicas.
+ */
+function routeAllowsPrompt(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname === "/historico" ||
+    pathname.startsWith("/historico/") ||
+    pathname.startsWith("/private") ||
+    pathname.startsWith("/parceiro")
+  );
+}
 
 type PromptState = { state: "granted" | "dismissed"; at: string };
 
@@ -81,6 +104,8 @@ function canPrompt(): boolean {
 
 export function NotificationPermissionModal() {
   const { user, loading } = useAuth();
+  const pathname = usePathname();
+  const allowed = routeAllowsPrompt(pathname);
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const scheduledRef = useRef(false);
@@ -93,13 +118,41 @@ export function NotificationPermissionModal() {
 
   // Aguarda a sessão resolver: visitante não vê o prompt (não há onde salvar)
   useEffect(() => {
-    if (loading || !user || scheduledRef.current) return;
+    if (!allowed || loading || !user || scheduledRef.current) return;
     if (!canPrompt()) return;
 
     scheduledRef.current = true;
     const timer = setTimeout(() => setOpen(true), SHOW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [loading, user]);
+  }, [allowed, loading, user]);
+
+  // Permissão já concedida (celular/PC que ativou antes): garante a
+  // subscription no banco SEM abrir modal. É o que recupera o aparelho
+  // cuja linha foi sobrescrita pelo outro dispositivo. No máximo 1x/dia.
+  useEffect(() => {
+    if (!allowed || loading || !user) return;
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (Notification.permission !== "granted") return;
+
+    try {
+      const last = Number(localStorage.getItem(SYNC_KEY) || 0);
+      if (Date.now() - last < SYNC_INTERVAL_MS) return;
+      localStorage.setItem(SYNC_KEY, String(Date.now()));
+    } catch {
+      // sem localStorage: sincroniza mesmo assim (1 upsert, barato)
+    }
+
+    registerPushNotification().then((ok) => {
+      if (!ok) {
+        // falhou → libera para tentar de novo na próxima visita
+        try {
+          localStorage.removeItem(SYNC_KEY);
+        } catch {
+          /* ignora */
+        }
+      }
+    });
+  }, [allowed, loading, user]);
 
   async function handleEnable() {
     setSubmitting(true);
@@ -139,7 +192,7 @@ export function NotificationPermissionModal() {
     setOpen(false);
   }
 
-  if (loading || !user) return null;
+  if (!allowed || loading || !user) return null;
 
   return (
     <Dialog

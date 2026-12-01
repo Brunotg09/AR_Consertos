@@ -98,7 +98,7 @@ async function subscribeToPush(reg: ServiceWorkerRegistration, addLog: (msg: str
             platform: "web",
             last_used_at: new Date().toISOString(),
           },
-          { onConflict: "user_id" }
+          { onConflict: "user_id,token" }
         );
         if (error) addLog(`⚠️ Erro ao salvar subscription: ${error.message}`);
         else addLog("✅ Subscription salva no banco");

@@ -75,19 +75,29 @@ export async function registerPushNotification(
     const subJson = subscription.toJSON();
     const tokenString = JSON.stringify(subJson);
 
-    const { error } = await client
+    const row = {
+      user_id: targetUserId,
+      subscription: subJson,
+      token: tokenString,
+      platform: "web",
+      updated_at: new Date().toISOString(),
+      last_used_at: new Date().toISOString(),
+    };
+
+    // Chave composta: cada DISPOSITIVO tem sua linha (antes era 1 por
+    // usuário — o celular inscrevia, o PC sobrescrevia e só um recebia).
+    let { error } = await client
       .from("push_subscriptions")
-      .upsert(
-        {
-          user_id: targetUserId,
-          subscription: subJson,
-          token: tokenString,
-          platform: "web",
-          updated_at: new Date().toISOString(),
-          last_used_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id" }
-      );
+      .upsert(row, { onConflict: "user_id,token" });
+
+    if (error) {
+      // Migration 20261201003000 ainda não aplicada: mantém funcionando
+      // no modo antigo (1 por usuário) em vez de quebrar o registro.
+      const fallback = await client
+        .from("push_subscriptions")
+        .upsert(row, { onConflict: "user_id" });
+      error = fallback.error;
+    }
 
     if (error) {
       console.error("[Push] Erro ao salvar inscrição no Supabase:", error);

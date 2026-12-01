@@ -65,6 +65,27 @@ do PostgREST).
       (`partner:partners`, `plan:partner_plans`, `cliente:clientes`), todos
       verificados por probe e funcionando.
 
+### 🔔 Push: permissão e multi-dispositivo (01/12)
+
+- **Modal de ativação** (`NotificationPermissionModal`): só aparece logado,
+  em `/historico`, `/private` e `/parceiro` (não na home), com suporte a push,
+  permissão pendente e sem resposta recente (localStorage, repergunta 14 dias).
+  Com permissão já concedida, faz reinscrição **silenciosa** 1x/dia.
+- **Multi-dispositivo:** a tabela tinha `UNIQUE (user_id)` + upsert
+  `on_conflict=user_id`, então **1 aparelho por usuário** — o celular inscrevia,
+  o PC sobrescrevia e só o PC recebia (relato 01/12).
+  - [ ] **Aplicar** `supabase/migrations/20261201003000_push_subscriptions_multi_device.sql`
+        (troca para `UNIQUE (user_id, token)` — idempotente).
+  - Código: upserts em `pushNotifications.ts`, `PushTestButton.tsx` e
+    `usePushNotification.ts` passaram a `onConflict: "user_id,token"`
+    (com fallback para o modo antigo enquanto o SQL não for aplicado).
+  - [ ] Depois do deploy: abrir o site no celular logado (a reinscrição
+        silenciosa recria a linha) e repetir o teste de push → 2 dispositivos.
+- **iPhone:** Web Push só funciona com o site **adicionado à tela de início**
+  (PWA) no iOS 16.4+; em aba normal do Safari não há PushManager.
+- Melhoria futura: apagar subscriptions cujo endpoint expirou (erro 404/410
+  no envio) para não acumular lixo por aparelho.
+
 ### Continua bloqueando o go-live
 
 - [x] **Aplicar a migration** de homologação (aplicada em 30/11; confirmada pela guarda `P0001` que ela criou no banco).

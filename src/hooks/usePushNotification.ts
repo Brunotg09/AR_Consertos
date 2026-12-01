@@ -54,7 +54,7 @@ export function usePushNotification() {
         if (json.endpoint) {
           await supabase.from("push_subscriptions").upsert(
             { user_id: user.id, token, platform: "web", last_used_at: new Date().toISOString() },
-            { onConflict: "token" }
+            { onConflict: "user_id,token" }
           );
         }
       }
