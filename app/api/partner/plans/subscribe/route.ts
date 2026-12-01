@@ -65,9 +65,12 @@ export async function POST(req: NextRequest) {
       .eq("id", partnerId)
       .single();
 
-    // Mesmo padrão dos outros endpoints MP (connect, callback, pay):
-    // req.url em API Routes chamado via fetch do front = URL completa
-    const backUrl = new URL("/parceiro/planos?status=success", req.url).toString();
+    // O MP exige HTTPS válido para back_url (recusa localhost em dev).
+    // Usa NEXT_PUBLIC_SITE_URL em produção; em dev usa req.url como fallback.
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+    const backUrl = siteUrl
+      ? new URL("/parceiro/planos?status=success", siteUrl).toString()
+      : new URL("/parceiro/planos?status=success", req.url).toString();
 
     // DEBUG: log para diagnosticar
     if (process.env.NODE_ENV !== "production") {
