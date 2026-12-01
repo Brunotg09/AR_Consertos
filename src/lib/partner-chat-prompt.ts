@@ -191,11 +191,14 @@ export async function buildPartnerContext(
 
   // ---- Ofertas disponíveis ----
   try {
+    // service_orders nao tem `expires_at` (o campo da oferta e offer_expires_at):
+    // .gte("expires_at") retornava PGRST204 e o bloco era engolido pelo catch,
+    // deixando o prompt sem a contagem de ofertas.
     const { count, error } = await supabase
       .from("service_orders")
       .select("id", { count: "exact", head: true })
       .eq("status", "available")
-      .gte("expires_at", new Date().toISOString());
+      .gte("offer_expires_at", new Date().toISOString());
 
     if (!error && count != null && count > 0) {
       lines.push(`- Ofertas disponíveis: ${count}`);

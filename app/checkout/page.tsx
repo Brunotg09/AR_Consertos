@@ -524,7 +524,10 @@ export default function CheckoutPage() {
         .from("subscriptions")
         .insert({
           client_user_id: user.id,
-          partner_id: svc.service.partnerId!,
+          // A coluna foi renomeada de partner_id p/ assigned_partner_id na
+          // migration 20261010000005; com o nome antigo o insert falhava em
+          // silencio (subError era ignorado) e a assinatura nao nascia.
+          assigned_partner_id: svc.service.partnerId!,
           title: svc.service.name,
           description: svc.service.description || null,
           monthly_value: interval.price || getServicePrice(svc),
@@ -540,6 +543,9 @@ export default function CheckoutPage() {
         .single();
 
       if (subError) {
+        // Nunca engolir em silencio: sem a assinatura, os visits mensais
+        // da assinatura nao nascem.
+        console.error("[checkout] falha ao criar assinatura:", subError.message);
       } else {
         subscriptionMap[svc.service.id] = subData.id;
       }

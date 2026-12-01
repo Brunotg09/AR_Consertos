@@ -33,7 +33,10 @@ export async function GET(req: NextRequest) {
     const monthEnd = new Date(new Date(monthStart).getFullYear(), new Date(monthStart).getMonth() + 1, 1).toISOString();
 
     // Parceiros
-    let partnersQuery = admin.from("partners").select("id, full_name, cnpj, active, created_at");
+    // partners NAO tem coluna "cnpj" (so `cpf`): o select com `cnpj` retornava
+    // PGRST204 e derrubava o relatorio inteiro. `cnpj` nao era usado em lugar
+    // nenhum da rota — removido.
+    let partnersQuery = admin.from("partners").select("id, full_name, active, created_at");
     if (partnerId) partnersQuery = partnersQuery.eq("id", partnerId);
 
     const { data: partners, error: partnersError } = await partnersQuery;

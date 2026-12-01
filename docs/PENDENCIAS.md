@@ -9,7 +9,7 @@
 ## 🔒 Homologação segura (30/11) — correções prontas, SQL aguardando aplicação
 
 Entrega em `supabase/migrations/20261130043404_homologacao_segura.sql`
-(**um único arquivo, idempotente, NÃO aplicado**) +
+(**arquivo único, idempotente; aplicada em 30/11 — ver pendências abaixo**) +
 `docs/HOMOLOGACAO.md` (roteiro) + `docs/HOMOLOGACAO_RESULTADOS.md` (relatório).
 
 **Verificações:** encoding ✅ · lint ✅ · typecheck ✅ · **162 testes unitários** ✅ · build ✅ (env fictício).
@@ -39,6 +39,31 @@ Aplicada a migration acima, dois fluxos quebraram porque usam o client
       → deve conter `COALESCE(auth.role(), current_user)`; depois, abrir uma OS
       no portal do parceiro sem o toast "Não foi possível carregar a equipe".
 - [ ] Smoke check de checkout: PIX/cartão em teste criando a intenção sem 500.
+
+### 🛒 Mercado Pago + notificação (30/11) — código corrigido, novo SQL pendente
+
+Origem: logs da Vercel em produção (`POST /api/partner/plans/subscribe` →
+PGRST204 `started_at`) + auditoria de schema automatizada
+(`node scripts/debug/schema-audit.mjs` — compara o código com o schema real
+do PostgREST).
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| `POST /api/partner/plans/subscribe` → 500 `PGRST204: Could not find the 'started_at' column of 'partner_subscriptions'` (mesmo INSERT em `/plans/cancel`, nas RPCs admin e no webhook do MP) | `started_at` e `expires_at` são **referenciadas mas nunca criadas** em `partner_subscriptions` | **SQL:** `supabase/migrations/20261130230645_partner_subscriptions_started_expires.sql` (colunas + backfill + CHECK aceitando `grace_period` + guard `service_role` em `admin_cancel_partner_subscription`, chamada pelo webhook) |
+| `GET /api/admin/partners/dashboard/reports` → 500 | select de `partners.cnpj`, coluna inexistente (o valor nem era usado) | código: removido do select |
+| Assinatura de serviço no checkout não nascia (falha silenciosa) | insert em `subscriptions` ainda usava `partner_id`, renomeado para `assigned_partner_id` na `20261010000005`; `subError` era ignorado | código: coluna corrigida + `console.error` |
+| Prompt do chat do parceiro sem a contagem de ofertas (erro engolido pelo `catch`) | `.gte("expires_at")` em `service_orders` — a coluna é `offer_expires_at` | código corrigido |
+| `POST /api/notifications/push-test-admins` registrava `DEP0169 url.parse()` como erro | `web-push@3.6.7` usava `url.parse` (deprecated) | `web-push` → `^4.0.0` (usa `new URL`; smoke local sem o aviso, sem mudança de API) |
+
+- [ ] **Aplicar** `supabase/migrations/20261130230645_partner_subscriptions_started_expires.sql`
+      (idempotente — SQL Editor, junto com a correção de `service_role` acima).
+- [ ] Smoke: assinar e cancelar plano Premium sem 500; webhook
+      `subscription_preapproval` gravando `started_at` na primeira autorização.
+- [ ] Re-rodar `node scripts/debug/schema-audit.mjs` após aplicar: as duas
+      entradas de `partner_subscriptions.started_at` somem. As demais apontadas
+      são **falsos positivos** de sintaxe `alias:tabela` do PostgREST
+      (`partner:partners`, `plan:partner_plans`, `cliente:clientes`), todos
+      verificados por probe e funcionando.
 
 ### Continua bloqueando o go-live
 

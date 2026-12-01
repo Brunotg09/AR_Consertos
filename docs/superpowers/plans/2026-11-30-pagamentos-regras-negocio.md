@@ -131,7 +131,7 @@ export function assertRefundAmount(amount: number, balance: number): void;
    - `occurred_at timestamptz not null`, `created_at timestamptz not null default now()`
    - `split_recovery_amount numeric(12,2) not null default 0` (conciliação manual)
 2. **Trigger `payment_events` append-only:** `BEFORE UPDATE OR DELETE` → `RAISE EXCEPTION` (exceto `service_role` via `current_setting('request.jwt.claims'::text, true)` — mesmo padrão do guard de `managed_increment_stock`).
-3. **Colunas novas em `partner_subscriptions`:** `started_at`, `expires_at`, `grace_ends_at`, `promo_payments_count int not null default 0`, `price_transition_pending boolean not null default false`, `mp_transaction_amount numeric(12,2)`, `trial_ends_at`.
+3. **Colunas novas em `partner_subscriptions`:** `grace_ends_at`, `promo_payments_count int not null default 0`, `price_transition_pending boolean not null default false`, `mp_transaction_amount numeric(12,2)`, `trial_ends_at`. **`started_at` e `expires_at` JÁ existem** — criadas pela migration de correção `20261130230645_partner_subscriptions_started_expires.sql` (aplicada antes deste plano); manter `IF NOT EXISTS` por segurança.
 4. **CHECK de status corrigido:** `in ('pending','active','grace_period','paused','cancelled','expired')` — remove o conflito atual com `grace_period`.
 5. **Índice parcial único:** `unique (partner_id) where status in ('pending','active','grace_period')` (uma assinatura vigente por parceiro).
 6. **`payment_intents.status` CHECK** expandido: `+ 'partially_refunded','refunded','chargeback'`.
