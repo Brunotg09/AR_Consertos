@@ -1,3 +1,5 @@
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { HeroCarousel } from "@/components/HeroCarousel";
 import { ServiceCard } from "@/components/ServiceCard";
 import { productUrl } from "@/lib/slugify";
@@ -387,6 +389,10 @@ export default async function Home() {
           </div>
         </div>
       </section>
+
+      {/* Vercel: métricas de performance (Web Vitals) e analytics da página */}
+      <SpeedInsights />
+      <Analytics />
     </div>
   );
 }
