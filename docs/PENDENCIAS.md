@@ -1,0 +1,303 @@
+# 📋 Pendências — AR Consertos
+
+> Documento de acompanhamento do que **falta fazer** para colocar em produção,
+> melhorar o SEO e implementar as regras de negócio.
+> **Atualizado em:** 30/11/2026
+
+---
+
+## 🔒 Homologação segura (30/11) — correções prontas, SQL aguardando aplicação
+
+Entrega em `supabase/migrations/20261130043404_homologacao_segura.sql`
+(**um único arquivo, idempotente, NÃO aplicado**) +
+`docs/HOMOLOGACAO.md` (roteiro) + `docs/HOMOLOGACAO_RESULTADOS.md` (relatório).
+
+**Verificações:** encoding ✅ · lint ✅ · typecheck ✅ · **162 testes unitários** ✅ · build ✅ (env fictício).
+**Não executado:** pgTAP (Docker parado) e E2E (exige banco separado). Nenhum commit/push.
+
+Corrigido: exposição pública de `partners`, IDOR de equipe, RPC de avaliação com
+`SELECT *`, 2FA contornável por API, `profiles.partner_id` autoatribuível, cookies
+do OAuth descartados, HMAC do webhook, eventos marcados como processados com erro,
+cobrança dupla por chave instável, lost update em `apply_so_payment`, parciais
+ignoradas no restante, sync OS→item estourando CHECK, SSRF do logo e spoofing de
+notificações.
+
+### Continua bloqueando o go-live
+
+- [ ] **Aplicar a migration** (manual, após backup) e rodar os 47 testes pgTAP.
+- [ ] **Reembolso / chargeback / inadimplência** — decisão de negócio.
+- [ ] **Regra de trial e transição promocional** — decisão de negócio.
+- [ ] Rate limit distribuído (hoje em memória por instância).
+- [ ] E2E de pagamento em banco de homologação.
+
+---
+
+## 🛡️ Revisão de segurança + performance (14/10) — feito tudo no código
+
+Rodamos build + revisão completa (segurança e performance) antes do deploy. **Achamos e corrigimos 3 falhas críticas** (confirmadas no código):
+
+### Correções de SEGURANÇA (já no código)
+
+- **C1 — Escalação de privilégio (CRÍTICA)** — `is_admin()` tinha backdoor de e-mail que qualquer usuário podia ativar editando o próprio `email` no `user_private`. **Corrigido:** gate agora usa `is_admin()` real; migration (abaixo) remove o backdoor e garante os admins em `user_roles`.
+- **C2 — Gate `/private` aberto** — checava "existe linha em `user_private`" (todo cadastro cria uma linha → todo usuário passava). **Corrigido:** `middleware.ts` e `private/login` agora chamam `rpc('is_admin')`.
+- **C3 — Chat RLS aberto** — policies de admin do chat valiam pra qualquer logado. **Corrigido** (migration).
+- **C4 — `order_items.payment_status` editável pelo cliente** — dava pra marcar pedido como pago sem pagar. **Corrigido:** `/pay` recalcula valor por `products.price` + exige pagamento integral + webhook valida valor; trava de UPDATE via migration.
+- **C5 — RPCs de dinheiro sem autorização** — `apply_so_payment`/`register_so_payment` etc. chamáveis por qualquer um. **Corrigido:** guards nas funções (migration) + `/pay` chama via `service_role`.
+- **H1 — Webhook fail-open** — sem `MP_WEBHOOK_SECRET` em produção agora retorna 503 (antes aceitava evento de qualquer um).
+- **H3 — IDOR no pagamento de serviço** — `/pay` agora checa dono do pedido/parceiro/admin antes de pagar.
+- **H6 — Rota morta `create-from-checkout`** (escrevia `payment_status: pago` com service_role) — **deletada**.
+- Extras: chave de idempotência estável (evita cobrança dupla em duplo clique), removido vazamento de `detail` de erro, `checkIsAdmin` do client corrigido.
+
+### Correção de PERFORMANCE/FUNCIONAL (já no código)
+
+- **CSP quebrava pagamento e GA4 em produção** — `next.config.js` agora libera `sdk.mercadopago.com`, `api.mercadopago.com`, `googletagmanager.com` e `google-analytics.com` (antes o Mercado Pago não carregava e o GA4 não rodava no ar).
+- **Banner de cookie duplicado** — `CookieConsent` + `CookieBanner` com chaves diferentes (o GA4 nunca recebia consentimento). Agora só `CookieBanner`, que grava a chave certa e dispara o evento → **GA4 funciona ao aceitar cookies**.
+- **Middleware matcher** — não roda mais auth round-trip em assets estáticos (vídeos/imagens/sw.js).
+
+> `npx tsc --noEmit` ✅ e `npm run build` ✅ após todas as correções.
+
+### ⚠️ PENDENTE (precisa de você)
+
+- [ ] **Rodar a migration de segurança** `supabase/migrations/20261014000001_security_hardening.sql` no SQL Editor (fecha C1/C3/C4/C5/H4 no banco). É obrigatória para as correções valerem.
+
+### Itens de performance ainda em aberto (não bloqueiam deploy)
+
+- Home e catálogo são client-side com fetches sem limite (LCP/SEO) — migrar pra server components.
+- Vídeo de ~2 MB do `FloatingWidget` toma sozinho em várias páginas (peso no mobile).
+- supabase-js completo no bundle de toda página (~85 KB gz) — dividir o bundle.
+
+---
+
+## 🔧 O que foi feito em 13/10 (sessão de correções)
+
+- **Webhook Mercado Pago com validação HMAC** — `/api/mercadopago/webhook` agora verifica o `x-signature` (HMAC-SHA256, comparação de tempo constante) via `MP_WEBHOOK_SECRET`. Sem a env, só loga warning (não trava teste).
+- **Split de comissão via OAuth do parceiro** — `/callback` salva `access_token`/`refresh_token` em `partner_mp_tokens` (tabela nova, fechada a clientes via service_role); `/pay` usa `application_fee` + `collector_id`. Migration nova: `20261013000001_add_partner_mp_oauth_token.sql` (**ainda não aplicada**).
+- **`payment_method` sincronizado** — `/pay` e webhook atualizam `orders.payment_method` e `order_items.payment_method` com o método realmente usado no modal (antes divergia da escolha do checkout).
+- **Botão "Cancelar pedido e voltar ao carrinho" removido do modal** — a única saída é "Pagar depois" (pedido fica pendente). Cancelamento/apagar só pelo painel admin.
+- **Código morto removido** — `app/api/notifications/email/route.ts` + `src/lib/smtp.ts` + deps `nodemailer`/`@types/nodemailer`.
+- **GA4 instalado** — `src/components/GoogleAnalytics.tsx` (respeita consentimento de cookies + `anonymize_ip`). Inerte até setar `NEXT_PUBLIC_GA4_ID`.
+- **Middleware `/private` fail-closed** — gate de admin agora bloqueia se a consulta a `user_private` falhar (antes era fail-open).
+- `npx tsc --noEmit` e `npm run build` passando.
+
+---
+
+## ✅ O que já foi feito (não precisa refazer)
+
+- [x] **Middleware blindado** — `/private` e `/parceiro` agora exigem autenticação **no servidor**, com verificação de papel (admin em `user_private`, parceiro em `partners`/`profiles.partner_id`/`user_roles`)
+- [x] **Metadados server-side (SEO)** — `generateMetadata` em `/produto/[id]`, `/produto/[...slug]` e `/servico/[...slug]`; layout criado para `/produtos`
+- [x] **Sitemap completo** — inclui serviços, **produtos** e `/termos-de-uso`
+- [x] **robots.ts** — `/parceiro/` e `/minha-conta/` adicionados ao disallow
+- [x] **Schema.org enriquecido** — `LocalBusiness` (horários, marcas, `@id`) + `FAQPage` com 5 perguntas
+- [x] **Templates de e-mail organizados** — `supabase/functions/send-email/templates.ts` (confirmação de pedido, aviso ao admin, atualização de status) com os novos status do fluxo
+- [x] **Deploy da função `send-email`** no Supabase
+- [x] **SMTP do Supabase Auth** configurado no painel (e-mails de login/senha)
+
+---
+
+## 🚨 1. Produção — CHAVES E CONFIGURAÇÕES (crítico)
+
+### 1.1 Mercado Pago (checkout, PIX/cartão e repasse de comissões NÃO funcionam sem isso)
+
+**✅ Feito (credenciais de TESTE já no `.env` local):**
+- [x] `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_ACCESS_TOKEN` (prefixo `TEST-`, validado via `GET /users/me`) e `MP_REDIRECT_URI` preenchidos no `.env`
+- [x] App MP "AR Consertos" criada (Checkout Transparente + API de Pagamentos); redirect URI e permissões configurados
+
+**⚠️ Ainda falta (produção / runtime):**
+- [ ] `NEXT_PUBLIC_MP_PUBLIC_KEY` — Public Key da app (painel → Suas integrações → credenciais). **Sem ela o cartão não tokeniza** (linha já adicionada ao `.env`, só colar o valor). Repetir no Vercel.
+- [ ] **`MP_WEBHOOK_SECRET`** — secret do webhook (painel MP → Webhooks → "Webhook secret"). Já está no `.env` local; **replicar no Vercel**. Sem ele, o webhook não valida assinatura (só loga warning).
+- [ ] Trocar todas as chaves de teste por **produção** (`APP_USR-...`) no `.env` **e** nas Environment Variables do Vercel
+- [ ] **Ativar a conta MP para receber pagamentos** — hoje `billing.allow=false` com código `address_pending` (conta pessoal sem endereço confirmado). **Nenhum pagamento passa até completar a ativação no painel MP**
+- [ ] **Webhook do Mercado Pago** — cadastrar no painel (modo teste) apontando para `https://ar-consertos.vercel.app/api/mercadopago/webhook`, marcar **só "Pagamentos"** (a rota ignora `type !== "payment"`)
+- [ ] Confirmar que a conta MP está **verificada** (credenciais de produção só aparecem depois do CPF/CNPJ confirmado; senão, usar sandbox)
+
+**✅ Pendências do código MP — CORRIGIDAS EM 13/10:**
+- [x] **Webhook com validação HMAC** — a rota `/api/mercadopago/webhook` agora verifica o `x-signature` (HMAC-SHA256 do manifest `id:[data.id];request-id:[x-request-id];ts:[ts];`) usando `MP_WEBHOOK_SECRET`, em comparação de tempo constante. **Requer `MP_WEBHOOK_SECRET` no `.env`/Vercel** (sem ela, só loga warning e aceita — para não travar teste). O secret é o "Webhook secret" do painel MP (ao cadastrar o webhook).
+- [x] **Split de comissão (parceiros)** — o `/callback` agora salva o `access_token`/`refresh_token` do vendedor em `partner_mp_tokens` (tabela nova, fechada p/ clientes via service_role). O `/pay` usa `application_fee` + `collector_id` (id do vendedor via OAuth) com o token da plataforma, mantendo o webhook funcional. **Requer a migration `20261013000001` + conta MP ativada + parceiro conectado via OAuth.**
+
+### 1.2 Supabase
+
+- [X] `SUPABASE_SERVICE_ROLE_KEY` — preencher no `.env`/Vercel (usada nas rotas de push notifications para admin/parceiros: `src/lib/push-server.ts`)
+- [X] **Secrets da Edge Function `send-email`** — verificar se já foram setadas após o deploy:
+      `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_SENDER_NAME`
+      ⚠️ O SMTP configurado no painel de Auth do Supabase **não** vale para as Edge Functions — precisam estar nos **Secrets** (Dashboard → Edge Functions → Secrets)
+
+> ℹ️ **Os e-mails do sistema são enviados pela Edge Function `send-email`** (chamada por `src/lib/email.ts` a partir do checkout e do painel de pedidos). Ou seja: o SMTP só precisa estar configurado **no Supabase** — não é necessário duplicar no Vercel.
+>
+> ~~A rota Next.js `app/api/notifications/email/route.ts` (junto com `src/lib/smtp.ts`) é código morto.~~ **Removidos em 13/10** (junto com as deps `nodemailer`/`@types/nodemailer` do `package.json`).
+
+Teste rápido da função:
+```bash
+npx supabase functions invoke send-email --project-ref tyzwzjhwoldzxcybhwda --body '{"type":"order_confirmation","orderId":"UUID_DE_TESTE"}'
+```
+
+### 1.3 Domínio
+
+- [ ] Decidir domínio de produção (hoje tudo aponta para `https://ar-consertos.vercel.app`)
+- [ ] Se usar domínio próprio: atualizar em um lugar só (criar constante `NEXT_PUBLIC_SITE_URL`) — arquivos afetados: `app/layout.tsx`, `app/sitemap.ts`, `app/robots.ts`, `src/lib/seo.ts`, `supabase/functions/send-email/templates.ts`, layouts com canonical
+
+---
+
+## 🔍 2. SEO E VISIBILIDADE (configuração manual — não dá pra fazer no código)
+
+- [ ] **Google Meu Negócio** — cadastrar e verificar "AR Consertos - Assistência Técnica & Eletrônica Inverter" (Itabaiana/SE). Fotos reais da oficina, horários, WhatsApp, link do site. **Pedir avaliações 5★ dos primeiros clientes** (70%+ dos clientes locais chegam pelo mapa)
+- [ ] **Google Search Console** — verificar o domínio e enviar o sitemap: `https://ar-consertos.vercel.app/sitemap.xml`. Solicitar indexação inicial da home
+- [x] **Google Analytics 4 (GA4)** — script instalado (`src/components/GoogleAnalytics.tsx`, montado no layout). Respeita o consentimento de cookies (só roda se o usuário aceitar) e `anonymize_ip`. **Só falta criar a propriedade GA4 e preencher `NEXT_PUBLIC_GA4_ID`** (formato `G-XXXXXXX`) no `.env` e no Vercel — sem ela o script fica inerte.
+- [ ] **Completar o endereço no Schema.org** — `app/layout.tsx`, objeto `LocalBusiness`: adicionar `streetAddress` (rua), bairro e `postalCode` (CEP) reais da oficina (tem um `TODO` no código). Aumenta a chance de rich result local. **Precisa dos dados reais da oficina.**
+- [ ] **Revisar o texto da FAQ** no `app/layout.tsx` (schema `FAQPage`) — 5 perguntas escritas com base nas informações do site; confirmar se está tudo correto
+
+### Conteúdo (opcional, mas com alto impacto)
+
+- [ ] Criar páginas/p textos com combinações locais de alta intenção:
+  - "conserto de ar condicionado em Itabaiana"
+  - "conserto de máquina de lavar em Itabaiana"
+  - "conserto de geladeira em Itabaiana"
+  - "reparo de placa inverter Sergipe"
+  (garantir `<h1>` e texto com cidade + serviço em cada categoria)
+
+---
+
+## ⚙️ 3. REGRAS DE NEGÓCIO PENDENTES (código)
+
+### 3.1 Novo fluxo de status dos pedidos — ⚠️ QUASE TUDO IMPLEMENTADO
+
+Fluxo desejado (do `anotacao`):
+```
+pendente → orcamento_enviado → em_andamento → pronto → entregue → concluido
+(cancelado em qualquer ponto)
+```
+
+**✅ Já está no código (não precisa fazer):**
+- [x] **Migração dos status** — `supabase/migrations/20260909000000_simplify_order_status.sql` já aplica exatamente esse fluxo em `orders` **e** `order_items` (remove `aguardando_orcamento`/`confirmado`/`pronta` e converte os dados)
+- [x] **Botões de status** no painel admin (`app/private/pedidos/page.tsx`) — todos os status já aparecem nos `Select`
+- [x] **Travas no painel** (client-side): `entregue` exige serviço com `completed_at`; `concluido` exige `payment_status === 'pago'`
+- [x] **Labels dos novos status** nos e-mails (`supabase/functions/send-email/templates.ts`: `orcamento_enviado`, `pronto`)
+
+**⚠️ Ainda falta (pendente real):**
+
+- [x] **Travas de validação no SERVIDOR** — criada a migration `supabase/migrations/20261011000001_add_order_status_validation.sql` com trigger `trg_orders_status_validation` que rejeita no banco: `entregue` sem serviço com `completed_at`, e `concluido` com serviço não pago. ✅ **Aplicada no Supabase em 13/10** (junto com as demais migrations pendentes)
+- [ ] **Testar os e-mails de status** com os novos status (o deploy já foi feito; falta um teste com pedido real cobrindo `orcamento_enviado` e `pronto`)
+
+> **✅ Migrations pendentes APLICADAS em 13/10 no SQL Editor:**
+> `20261011000001_add_order_status_validation` · `20261011000002_add_partner_performance_metrics` (com correção de bug) · `20261013000001_add_partner_mp_oauth_token`
+>
+> Verificação no banco (13/10): `partner_mp_tokens` existe ✅ · `get_partner_performance` e `get_partner_ranking` retornam dados OK ✅ · trigger de status criado (testar com pedido real).
+
+**ℹ️ Não confundir:** o portal `/parceiro/servicos` usa a tabela `service_orders` com workflow **diferente, em inglês** (`pending/offered/accepted/in_progress/completed/cancelado`) — é o sistema de ofertas de parceiros, não o fluxo PT dos pedidos. Não precisa mudar.
+
+### 3.2 Reformulação do sistema de parcerias — ⚠️ MAIORIA JÁ IMPLEMENTADA
+
+Ideia resumida (do `anotacao`): parceiros autônomos cadastrados por categorias de especialidade; admin delega serviço com % de comissão; sistema de **ofertas** (quem aceitar primeiro fica com o serviço); portal individualizado com dashboard, pedidos e faturamento; ranking e métricas (tempo médio, serviços realizados/não realizados) no painel admin.
+
+**✅ Já está no código (não precisa fazer):**
+- [x] Reformulação da tabela `partners` (categorias, foto, rating, valores) — migration `20261010000001_reformulate_partners.sql`
+- [x] **Sistema de ofertas** (quem aceitar primeiro fica) — RPCs `create/accept/expire_service_offer` + página `/parceiro/ofertas` (com countdown e máscara de endereço)
+- [x] **Portal individualizado** do parceiro — `/parceiro/{dashboard,ofertas,servicos,faturamento,configuracoes}`
+- [x] **Ranking** no painel admin — RPC `get_partner_ranking` + `/private/parceiros/dashboard` (com 🥇🥈🥉)
+- [x] Faturamento/comissões — RPC `get_partner_earnings` + página `/parceiro/faturamento`
+- [x] Notificações ao parceiro (`partner_notifications`) e **avaliações** (`ratings`)
+- [x] **Proteção de `/private`** — deixou de ser client-side; agora é no `middleware.ts`, para `/private` E `/parceiro`
+- [x] **Assinatura fora da home** — `app/page.tsx` já não tem seção de assinatura
+- [x] `assigned_partner_id` em `subscriptions` (parceiro fixo, não o "do serviço anterior") — migration `20261010000005`
+
+**⚠️ Ainda falta (pendente real):**
+
+- [x] **Tempo médio de serviço por parceiro** — migration `20261011000002_add_partner_performance_metrics.sql` estende `get_partner_ranking` (coluna `avg_duration_hours`) e cria `get_partner_performance`. Exibido no ranking do admin (⏱ Xh) e como card no portal do parceiro. ✅ **Aplicada + CORRIGIDA e testada em 13/10** (bug de coluna ambígua resolvido; ambas as RPCs agora retornam dados OK)
+- [x] **Métrica de "serviços aceitos e não realizados" (abandonados)** — mesmas RPCs calculam `open_count` (em aberto) e `overdue_count` (aceitos há 7+ dias, parados). Exibido como badge no ranking admin e card "Parados" no portal. ✅ **Aplicada e testada em 13/10**
+- [x] **Assinaturas visíveis ao cliente** — novo componente `src/components/MySubscriptions.tsx` montado na `/minha-conta`, listando as assinaturas ativas com valor, periodicidade, vencimento e **contagem regressiva da renovação** (destaque âmbar ≤7 dias, vermelho se vencida)
+
+**ℹ️ Sobre o plano detalhado:** `~/.local/share/opencode/plans/PLANO_IMPLEMENTACAO_PARCERIAS_DETALHADO.md` foi o roteiro — grande parte dele **já foi executada** (migrations `20261010*`). Use-o como referência, mas **não** o siga cegamente: muitos itens dele já estão no código. O que sobrou são os 3 pontos acima.
+
+### 3.3 Pagamento de PRODUTO no checkout via Mercado Pago — ✅ IMPLEMENTADO (falta testar)
+
+Cobrança automática no checkout. **Regra de negócio:**
+- **PIX / cartão** → cobrados **agora** (modal com QR PIX ou formulário de cartão tokenizado via SDK do MP)
+- **Dinheiro** → só registra o pedido (paga na entrega), sem cobrança online
+- **Serviços** → continuam "pagar depois" (só marcados com o método, pagam no `/historico`)
+- Cliente que **abandona** o PIX/cartão → pedido fica `pendente`, **estoque reservado**, paga depois pelo `/historico`; admin pode cancelar p/ liberar estoque
+
+**✅ Já está no código:**
+- [x] `app/api/mercadopago/pay/route.ts` — agora aceita `orderId` (produto) além de `serviceOrderId` (serviço); valida valor total dos produtos, cria pagamento com `external_reference=orderId` e `metadata.order_id` (sem split — produto é da empresa)
+- [x] `app/api/mercadopago/webhook/route.ts` — detecta produto por `metadata.order_id` e marca `orders.payment_status='pago'` + `mp_payment_id` (idempotente, só se ainda não pago)
+- [x] `src/components/checkout/ProductPaymentModal.tsx` — modal PIX (QR + polling do status) e cartão (tokenização via SDK MP `createCardToken`; dados do cartão **não passam pelo servidor**), com "Pagar depois"
+- [x] `app/checkout/page.tsx` — abre o modal quando há produto + (pix|cartao); senão finaliza direto (`finalizeCheckout`)
+- [x] Migração `20261012000001_add_orders_payment_tracking.sql` — coluna `orders.mp_payment_id` + índice
+- [x] `npx tsc --noEmit` e `npm run build` passando
+
+**⚠️ Ainda falta:**
+- [X] **Aplicar a migration** `20261012000001_add_orders_payment_tracking` no Supabase (`npx supabase db push` ou SQL Editor) — coluna `orders.mp_payment_id` usada pelo webhook
+- [X] **Aplicar a migration** `20261012000002_fix_stock_release_on_cancel` — ✅ **aplicada e testada no banco em 12/10** (ver 3.4)
+- [X] **Aplicar a migration** `20261012000003_fix_is_admin_search_path` — ✅ **aplicada e testada no banco em 12/10** (ver 3.4)
+- [X] Preencher `NEXT_PUBLIC_MP_PUBLIC_KEY` (ver 1.1)
+- [ ] **Ativar a conta MP** para receber (ver 1.1) e testar ponta a ponta (PIX + cartão) com pedido real
+
+**✅ Pendências do código MP — CORRIGIDAS EM 13/10:**
+- [x] **Webhook com validação HMAC** — a rota verifica o `x-signature` (HMAC-SHA256, comparação de tempo constante) via `MP_WEBHOOK_SECRET`. **Requer setar `MP_WEBHOOK_SECRET`** (o "Webhook secret" do painel MP) no `.env`/Vercel — sem ela, só loga warning (não trava o teste).
+- [x] **Split de comissão (parceiros)** — o `/callback` salva `access_token`/`refresh_token` em `partner_mp_tokens` (migration nova `20261013000001`, tabela fechada via service_role); o `/pay` usa `application_fee` + `collector_id` (id do vendedor OAuth). **Requer a migration + conta ativada + parceiro conectado.**
+- [x] **`payment_method` sincronizado** — `/pay` e webhook agora atualizam `orders.payment_method` e `order_items.payment_method` com o método **realmente usado** no modal (antes divergia da escolha do checkout).
+- [x] **Código morto removido** — `app/api/notifications/email/route.ts` + `src/lib/smtp.ts` + deps `nodemailer`/`@types/nodemailer`.
+- [ ] **Cartão usa tokenização com dados crus** (`mp.createCardToken`) — funciona e os dados não tocam o servidor, mas fica na página (obrigação PCI maior, SAQ-D). Endurecer com **Secure Fields** (iframes do MP via `mp.fields.create`) para PCI SAQ-A + restilizar os iframes pro tema escuro. **(Decisão futura — não bloqueia produção.)**
+
+### 3.4 Estorno de estoque — duplo estorno e pedido cancelado (corrigido em 12/10)
+
+**Sintomas reportados:**
+1. Cancelar deixava um pedido **"Cancelado"** no histórico (usuário: *"não é pra criar se não teve o pagamento e ainda mais criar cancelado"*).
+2. Ao cancelar, o estoque voltava **maior do que o valor original** (usuário: *"colocando a mais do que tinha"*).
+
+**Causas raiz confirmadas (verificadas direto no banco):**
+
+| # | Bug | Evidência |
+|---|-----|-----------|
+| 1 | `ProductPaymentModal.handleCancelOrder` lia `order_items.product_id` — **coluna não existe** (o schema usa `item_id`) | `POST /rest/v1/order_items?select=product_id,quantity` → **HTTP 400** `column order_items.product_id does not exist`. Resultado: `release_stock` **nunca rodava** e o toast mentia com "estoque liberado". |
+| 2 | `app/private/pedidos/page.tsx` → `handleDeleteOrder` chamava `managed_increment_stock` **E** apagava o pedido; o `ON DELETE CASCADE` em `order_items` dispara o trigger que estorna **outra vez** | Estoque subia **2× a quantidade** por pedido apagado → líquido acima do original |
+| 3 | O trigger `estornar_estoque_cancelamento` era **SECURITY INVOKER**, e a RLS de `products` (UPDATE) é **admin-only** (`USING (is_admin())`) | Cliente comum: `UPDATE products` era filtrado em silêncio → **estoque nunca voltava**. Só funcionava para admin. |
+| 4 | O trigger só observava `payment_status`, mas o painel cancela via `order_items.status` | Cancelar um **item** pelo painel não devolvia estoque |
+| 5 | Em `DELETE` o estorno era **incondicional** | Item já cancelado + apagar pedido = estorno **em dobro** |
+| 6 | `delete_order_with_items` quebrava: roda com `SET search_path = ''` e chama `is_admin()`, que referenciava `user_roles`/`user_private` **sem schema** | RPC em pedido existente → **HTTP 404** `relation "user_roles" does not exist` (em id inexistente dava "Pedido não encontrado", por isso o bug passava despercebido) |
+
+**Princípio adotado:** o trigger é a **única** fonte de estorno. Nenhum fluxo de cancelar/deletar deve chamar `release_stock`/`managed_increment_stock` junto — os dois juntos estornam em duplicidade.
+
+**Correções já feitas no código (compilam e constroem):**
+
+- [x] `src/components/checkout/ProductPaymentModal.tsx` → `handleCancelOrder` agora **apaga o pedido** (que ainda não foi pago) em vez de marcar `status='cancelado'`. O CASCADE dispara o trigger, que estorna **uma única vez**. Sem pedido "Cancelado" no `/historico` (resolve o item 1). Inclui trava: não apaga pedido com `payment_status` em `pago`/`pago_parcial`.
+- [x] `app/private/pedidos/page.tsx` → `handleDeleteOrder`: **removido** o `managed_increment_stock` manual (resolve o item 2 — o estoque parava de voltar em dobro).
+- [x] `app/checkout/page.tsx` → caminhos de erro do checkout agora **apagam o pedido** em vez de (ou além de) chamar `release_stock`, para não deixar pedido-pisca que estorna de novo depois (itens 2/5).
+- [x] `supabase/migrations/20261012000002_fix_stock_release_on_cancel.sql` — **reescrita**: trigger agora é `SECURITY DEFINER` (resolve o item 3), observa `status` **ou** `payment_status` (item 4) e em `DELETE` só estorna se o item ainda não estava cancelado (item 5).
+- [x] `supabase/migrations/20261012000003_fix_is_admin_search_path.sql` — **nova**: qualifica `public.user_roles`/`public.user_private` em `is_admin()` (resolve o item 6). Risco zero: no caminho normal o `search_path` já inclui `public`.
+
+**✅ Migrations `20261012000002` e `20261012000003` — APLICADAS e testadas no banco em 12/10** (trigger idempotente + `is_admin()` qualificado; testes de estoque confirmados abaixo). **Não reaplicar.**
+
+**Teste de aceite (usar pedido NOVO a cada tentativa):**
+1. Anotar o `stock` atual de um produto.
+2. Comprar 1 unidade via PIX → estoque deve diminuir em 1.
+3. Clicar em **"Cancelar pedido e voltar ao carrinho"** → o pedido **some** do `/historico` e o estoque volta **exatamente** ao valor do passo 1 (nem mais, nem menos).
+4. Repetir a compra e, desta vez, apagar o pedido em `/private/pedidos` → estoque deve voltar ao original (uma vez só).
+5. No painel, cancelar só um **item** de produto → estoque deve devolver a quantidade dele.
+
+**Restrição conhecida:** se o carrinho misturar produto + serviço/assinatura, apagar o pedido remove os `order_items`, mas `service_orders`/`subscriptions` criados antes do modal não têm vínculo com o pedido e **não** são removidos. Caso de borda (o modal de produto só abre quando há produto), registrar se virar problema real.
+
+**Decisão registrada (12/10 — decidido pelo dono):** cancelar o **pedido** pelo Select de status do painel mexe **só** em `orders.status` e **não devolve estoque**; o estoque só volta quando o pedido é **apagado**. Cancelar **item por item** devolve na hora. Comportamento mantido de propósito — não corrigir sem novo pedido.
+
+**Testado no banco (12/10), sem duplicar estoque:**
+- Cancelar **item** (status→cancelado) → estoque 10→13 (qty 3) ✅
+- Depois apagar o **pedido** → estoque segue **13**, não 16 ✅ (idempotência do trigger)
+- Cancelar **pedido** → estoque segue 10; apagar depois → 13 (estorna 1x) ✅
+
+---
+
+## 🔐 4. SEGURANÇA / BOAS PRÁTICAS (recomendado)
+
+- [x] **Middleware fail-closed para `/private`** — o gate de admin em `middleware.ts` agora **bloqueia** se a consulta a `user_private` falhar (antes era fail-open: um erro de RLS/liberação liberava a rota). A política RLS de `user_private` é `auth.uid() = id OR is_admin()`, então o dono sempre lê a própria linha — um erro aqui é problema real, não RLS legítima. Gate `/parceiro` já era fail-closed.
+- [x] **Revisar políticas de RLS** (`partners`, `user_roles`, `user_private`, `orders`) — ✅ **revisado em 13/10 via migrations, está correto**: dono lê a própria linha (`auth.uid()`) e anônimo não passa (todas as policies são `TO authenticated`). Único ponto de atenção: `partners` tem `public_read_active_partners` — qualquer pessoa vê campos dos parceiros **ativos** (proposital, mostra quem executa o serviço); se algum campo sensível surgir, restringir ali.
+- [x] **`npm run build` final** — rodando e passando (13/10). Falta o **teste manual** dos fluxos principais (cadastro → pedido → pagamento → status → e-mail) com pedido real.
+- [x] **`MP_WEBHOOK_SECRET`** — adicionado ao `.env` local; **replicar no Vercel** (sem ele o webhook não valida assinatura).
+
+---
+
+## 🚀 Ordem sugerida
+
+1. **Chaves do Mercado Pago + Secrets SMTP + Service Role** (sem isso nada funciona)
+2. **Teste ponta a ponta** em produção (pedido real pequeno via PIX)
+3. **Google Meu Negócio + Search Console + sitemap** (visibilidade imediata)
+4. **GA4** (métricas)
+5. **Fluxo de status** (migração + travas)
+6. **Reformulação de parcerias** (projeto maior, seguir o plano detalhado)

@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Ofertas, Equipe e Valores · AR Consertos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#141414; --card:rgba(34,34,34,.45); --card-solid:#1c1c1c;
+    --border:rgba(255,255,255,.06); --border-hi:rgba(255,255,255,.14);
+    --gold:#C9A84C; --gold-hi:#EAB308; --red:#E30613;
+    --text:#fff; --muted:#888; --ok:#22c55e;
+    --font-head:'Bebas Neue',sans-serif; --font-body:'Montserrat',sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:14px;min-height:100vh;
+    background-image:radial-gradient(ellipse 80% 50% at 50% -10%,rgba(201,168,76,.07),transparent 60%);}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;z-index:0;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.04'/%3E%3C/svg%3E");}
+
+  header{position:relative;z-index:1;border-bottom:1px solid var(--border);padding:22px 28px 0;background:rgba(20,20,20,.8);backdrop-filter:blur(8px);position:sticky;top:0}
+  .h-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .logo{font-family:var(--font-head);font-size:26px;letter-spacing:2px;color:var(--gold)}
+  .logo b{color:var(--red);font-weight:400}
+  .badge-mock{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#000;background:var(--gold);padding:3px 9px;border-radius:3px}
+  .h-sub{color:var(--muted);font-size:12px;margin-left:auto}
+  .tabs{display:flex;gap:4px;margin-top:16px;overflow-x:auto}
+  .tab{background:none;border:none;color:var(--muted);font-family:var(--font-body);font-size:12.5px;font-weight:600;
+    padding:11px 16px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;transition:.18s;letter-spacing:.3px}
+  .tab:hover{color:#ccc}
+  .tab.on{color:var(--gold);border-bottom-color:var(--gold)}
+  .tab .num{opacity:.5;margin-right:6px;font-size:11px}
+
+  main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 24px 80px}
+  section.panel{display:none;animation:in .35s ease both}
+  section.panel.on{display:block}
+  @keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  h2.sec{font-family:var(--font-head);font-size:30px;letter-spacing:1.5px;margin-bottom:4px}
+  h2.sec span{color:var(--gold)}
+  .sec-desc{color:var(--muted);font-size:13px;margin-bottom:22px;max-width:720px;line-height:1.6}
+
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:22px;position:relative}
+  .card + .card{margin-top:16px}
+  .card-title{font-family:var(--font-head);font-size:19px;letter-spacing:1.2px;color:var(--gold);margin-bottom:16px;display:flex;align-items:center;gap:10px}
+  .grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start}
+  @media(max-width:900px){.grid2{grid-template-columns:1fr}}
+
+  label.f{display:block;font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin:16px 0 7px}
+  input[type=text],input[type=number],select{width:100%;background:#101010;border:1px solid var(--border-hi);border-radius:9px;
+    color:#fff;font-family:var(--font-body);font-size:14px;padding:11px 13px;outline:none;transition:.15s}
+  input:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,168,76,.12)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:560px){.row2{grid-template-columns:1fr}}
+
+  .radio-card{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--border-hi);border-radius:11px;padding:13px 15px;cursor:pointer;transition:.16s;background:#161616}
+  .radio-card:hover{border-color:rgba(201,168,76,.5)}
+  .radio-card.on{border-color:var(--gold);background:rgba(201,168,76,.07);box-shadow:inset 0 0 0 1px var(--gold)}
+  .radio-card input{margin-top:3px;accent-color:var(--gold)}
+  .rc-t{font-weight:700;font-size:13.5px;margin-bottom:3px}
+  .rc-d{font-size:12px;color:var(--muted);line-height:1.55}
+  .stack{display:flex;flex-direction:column;gap:10px}
+
+  .chips{display:flex;flex-wrap:wrap;gap:7px;min-height:30px}
+  .chip{background:rgba(201,168,76,.12);border:1px solid rgba(201,168,76,.4);color:var(--gold);font-size:12px;font-weight:600;padding:5px 11px;border-radius:99px;animation:in .25s ease both}
+  .chip.cat{background:rgba(227,6,19,.1);border-color:rgba(227,6,19,.4);color:#ff7b84}
+  .hint{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+  .hint b{color:#ddd}
+
+  .partner-list{max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:#111;padding:6px;margin-top:8px}
+  .p-item{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:8px;cursor:pointer;transition:.12s}
+  .p-item:hover{background:rgba(255,255,255,.04)}
+  .p-item.off{opacity:.4;cursor:not-allowed}
+  .avatar{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#2a2a2a,#3a3a3a);border:1px solid var(--border-hi);
+    display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--gold);flex-shrink:0}
+  .p-name{font-size:13px;font-weight:600}
+  .p-meta{font-size:11px;color:var(--muted)}
+  .tag{font-size:9.5px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;padding:2.5px 7px;border-radius:4px;margin-left:auto;flex-shrink:0}
+  .tag.mp{background:rgba(34,197,94,.13);color:#4ade80;border:1px solid rgba(34,197,94,.35)}
+  .tag.nomp{background:rgba(255,255,255,.05);color:#888;border:1px solid rgba(255,255,255,.1)}
+  .tag.premium{background:rgba(201,168,76,.14);color:var(--gold);border:1px solid rgba(201,168,76,.4)}
+  .tag.basico{background:rgba(255,255,255,.05);color:#aaa;border:1px solid rgba(255,255,255,.12)}
+  .check{width:17px;height:17px;border-radius:5px;border:1.5px solid #555;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#000;transition:.15s}
+  .p-item.sel .check{background:var(--gold);border-color:var(--gold)}
+  .p-item.sel .check::after{content:"✓";font-weight:900}
+
+  .btn{font-family:var(--font-body);font-weight:700;font-size:13px;letter-spacing:.5px;border:none;border-radius:9px;padding:12px 22px;cursor:pointer;transition:.16s}
+  .btn-gold{background:linear-gradient(135deg,var(--gold),var(--gold-hi));color:#111}
+  .btn-gold:hover{filter:brightness(1.1);transform:translateY(-1px)}
+  .btn-ghost{background:transparent;border:1px solid var(--border-hi);color:#ccc}
+  .btn-ghost:hover{border-color:var(--gold);color:var(--gold)}
+  .btn:disabled{opacity:.4;cursor:not-allowed;transform:none;filter:none}
+  .btn-sm{padding:8px 14px;font-size:12px;border-radius:7px}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .stat{background:#161616;border:1px solid var(--border);border-radius:10px;padding:13px 14px}
+  .stat .v{font-family:var(--font-head);font-size:26px;letter-spacing:1px}
+  .stat .k{font-size:10px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:var(--muted);margin-top:2px}
+  .stat.gold .v{color:var(--gold)} .stat.green .v{color:#4ade80}
+
+  /* equipe */
+  .team-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+  .seg{display:inline-flex;background:#101010;border:1px solid var(--border-hi);border-radius:9px;padding:3px;gap:3px}
+  .seg button{background:none;border:none;color:var(--muted);font-family:var(--font-body);font-size:11.5px;font-weight:700;padding:7px 13px;border-radius:6px;cursor:pointer;transition:.15s;letter-spacing:.4px}
+  .seg button.on{background:var(--gold);color:#111}
+  .admin-banner{display:none;align-items:center;gap:10px;background:rgba(227,6,19,.09);border:1px solid rgba(227,6,19,.35);border-radius:9px;padding:10px 14px;font-size:12.5px;color:#ff9aa2;margin-bottom:14px;line-height:1.5}
+  .admin-banner.on{display:flex}
+  .admin-banner b{color:#fff}
+
+  .t-row{display:flex;align-items:center;gap:12px;background:#161616;border:1px solid var(--border);border-radius:11px;padding:11px 14px;margin-bottom:9px;animation:in .3s ease both}
+  .t-row.owner{border-color:rgba(201,168,76,.4);background:rgba(201,168,76,.05)}
+  .t-role{font-size:9.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;padding:3px 8px;border-radius:4px}
+  .t-role.dono{background:var(--gold);color:#111}
+  .t-role.add{background:rgba(255,255,255,.08);color:#bbb;border:1px solid rgba(255,255,255,.15)}
+  .t-val{display:flex;align-items:center;gap:6px;margin-left:auto}
+  .t-val span{font-size:11px;color:var(--muted)}
+  .t-val input{width:110px;text-align:right;padding:8px 10px;font-size:14px;font-weight:700}
+  .t-val .auto{font-size:14px;font-weight:700;color:var(--gold);min-width:110px;text-align:right}
+  .rm{background:none;border:none;color:#666;font-size:17px;cursor:pointer;padding:4px 7px;border-radius:6px;transition:.15s;line-height:1}
+  .rm:hover{color:var(--red);background:rgba(227,6,19,.12)}
+
+  .meter{margin-top:16px;background:#111;border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+  .meter-top{display:flex;justify-content:space-between;font-size:12px;margin-bottom:9px}
+  .meter-top .lbl{color:var(--muted);font-weight:600;letter-spacing:.5px;text-transform:uppercase;font-size:10.5px}
+  .meter-top .val{font-weight:700}
+  .bar{height:9px;background:#0a0a0a;border-radius:99px;overflow:hidden;position:relative;border:1px solid rgba(255,255,255,.05)}
+  .fill{height:100%;background:linear-gradient(90deg,var(--gold),var(--gold-hi));border-radius:99px;transition:width .3s ease,background .3s}
+  .fill.over{background:linear-gradient(90deg,#b91c1c,var(--red))}
+  .meter-msg{font-size:12px;margin-top:9px;font-weight:600}
+  .meter-msg.ok{color:#4ade80} .meter-msg.bad{color:#ff6b74}
+  .team-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:16px;flex-wrap:wrap}
+  .own-share{font-size:13px;color:var(--muted)}
+  .own-share b{font-family:var(--font-head);font-size:24px;color:var(--gold);letter-spacing:1px;margin-left:6px}
+
+  /* modal */
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:50;display:none;align-items:center;justify-content:center;padding:20px}
+  .overlay.on{display:flex;animation:in .2s ease both}
+  .modal{background:#181818;border:1px solid var(--border-hi);border-radius:16px;width:100%;max-width:470px;padding:24px;max-height:85vh;overflow:auto}
+  .modal h3{font-family:var(--font-head);font-size:22px;letter-spacing:1.2px;color:var(--gold);margin-bottom:4px}
+  .modal .sub{font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.55}
+  .limit-warn{background:rgba(227,6,19,.1);border:1px solid rgba(227,6,19,.35);color:#ff9aa2;font-size:12px;padding:10px 13px;border-radius:8px;margin-top:10px;line-height:1.55}
+
+  /* OS */
+  .doc{background:#f7f5ef;color:#222;border-radius:8px;padding:22px;min-height:290px;font-size:11.5px;position:relative;box-shadow:0 14px 40px rgba(0,0,0,.5);transition:.3s}
+  .doc.locked{filter:grayscale(.15)}
+  .doc-h{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2.5px solid #222;padding-bottom:10px;margin-bottom:12px}
+  .doc-brand{font-family:var(--font-head);font-size:24px;letter-spacing:2px;line-height:1}
+  .doc.ar .doc-brand{color:var(--red)}
+  .doc.par .doc-brand{color:#7c5cff}
+  .doc-sub{font-size:8.5px;letter-spacing:1.6px;text-transform:uppercase;color:#777;margin-top:3px}
+  .doc-no{font-size:9px;text-align:right;color:#777}
+  .doc table{width:100%;border-collapse:collapse;margin-top:8px}
+  .doc td,.doc th{border:1px solid #ccc;padding:5px 7px;font-size:10px;text-align:left}
+  .doc th{background:#eee;font-weight:700;text-transform:uppercase;font-size:8.5px;letter-spacing:.7px}
+  .doc .sig{display:flex;gap:20px;margin-top:26px}
+  .doc .sig div{flex:1;border-top:1px solid #555;padding-top:5px;font-size:9px;color:#666}
+  .doc .conc{margin-top:12px;background:#eef7ee;border:1px dashed #4a9d5f;border-radius:6px;padding:9px 11px;font-size:10px}
+  .doc .conc label{display:flex;gap:7px;align-items:center;margin:4px 0;color:#2c5b38}
+  .doc .conc input{accent-color:#2c8a4b}
+  .lock-ov{position:absolute;inset:0;background:rgba(20,20,20,.88);border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px;color:#eee;gap:9px}
+  .lock-ov .ico{font-size:30px}
+  .lock-ov .t{font-family:var(--font-head);font-size:19px;letter-spacing:1.2px;color:var(--gold)}
+  .lock-ov .d{font-size:11.5px;color:#aaa;line-height:1.6;max-width:270px}
+  .empty-doc{background:#111;border:2px dashed var(--border-hi);border-radius:8px;min-height:290px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;gap:10px}
+  .empty-doc .ico{font-size:32px;opacity:.5}
+  .empty-doc .t{font-family:var(--font-head);font-size:19px;letter-spacing:1.2px;color:#888}
+  .empty-doc .d{font-size:12px;color:#666;line-height:1.6;max-width:300px}
+
+  .garantia-box{display:flex;align-items:center;gap:14px;border:1px solid var(--border);border-radius:11px;padding:15px 17px;background:#161616;margin-top:14px}
+  .garantia-box .ico{font-size:24px}
+  .garantia-box .t{font-weight:700;font-size:13.5px;margin-bottom:3px}
+  .garantia-box .d{font-size:12px;color:var(--muted);line-height:1.55}
+  .garantia-box .btn{margin-left:auto}
+  .garantia-box.blocked{border-color:rgba(227,6,19,.3)}
+  .garantia-box.blocked .t{color:#ff9aa2}
+
+  .note{display:flex;gap:10px;background:rgba(201,168,76,.07);border:1px solid rgba(201,168,76,.3);border-radius:10px;padding:13px 16px;font-size:12.5px;color:#d8c99b;line-height:1.65;margin-top:16px}
+  .note b{color:var(--gold)}
+
+  /* resumo */
+  .dec{display:flex;gap:13px;padding:13px 0;border-bottom:1px solid var(--border);align-items:flex-start}
+  .dec:last-child{border:none}
+  .dec .ok{color:var(--ok);font-size:15px;margin-top:1px}
+  .dec .t{font-weight:700;font-size:13.5px;margin-bottom:3px}
+  .dec .d{font-size:12.5px;color:var(--muted);line-height:1.6}
+  .dec .d b{color:#ddd;font-weight:600}
+  .grp-title{font-family:var(--font-head);font-size:17px;letter-spacing:1.3px;color:var(--gold);margin-top:22px;margin-bottom:4px}
+  .grp-title:first-of-type{margin-top:6px}
+
+  /* toast */
+  #toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%) translateY(80px);background:#1c1c1c;border:1px solid var(--gold);
+    color:#eee;font-size:13px;padding:13px 22px;border-radius:10px;z-index:99;opacity:0;transition:.3s;box-shadow:0 12px 34px rgba(0,0,0,.6);max-width:90vw;text-align:center}
+  #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+  #toast b{color:var(--gold)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="h-top">
+    <div class="logo">AR <b>CONSERTOS</b></div>
+    <span class="badge-mock">Mockup interativo</span>
+    <span class="h-sub">Ofertas · Equipe e Valores · OS e Garantia — clique e interaja, nada aqui é o sistema real</span>
+  </div>
+  <nav class="tabs">
+    <button class="tab on" data-t="criar"><span class="num">01</span>Admin cria a oferta</button>
+    <button class="tab" data-t="detalhe"><span class="num">02</span>Equipe e Valores (detalhe)</button>
+    <button class="tab" data-t="os"><span class="num">03</span>OS &amp; Garantia</button>
+    <button class="tab" data-t="resumo"><span class="num">04</span>Resumo do plano</button>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============ TAB 1 — CRIAR OFERTA ============ -->
+<section class="panel on" id="p-criar">
+  <h2 class="sec">Admin: <span>criar a oferta</span></h2>
+  <p class="sec-desc">O admin escolhe para quem vai, a comissão, o tempo e o tipo de OS. Pode marcar <b style="color:#C9A84C">um, vários ou todos da categoria</b>. Depois de criada, ele pode editar tudo, sempre.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-title">NOVA OFERTA</div>
+      <div class="row2">
+        <div>
+          <label class="f">Categoria do serviço</label>
+          <select id="f-cat">
+            <option>Manutenção</option>
+            <option>Instalação</option>
+            <option>Higienização</option>
+            <option>Instalação de Inverter</option>
+          </select>
+        </div>
+        <div>
+          <label class="f">Tempo da oferta</label>
+          <select id="f-hrs">
+            <option>6 horas</option><option selected>24 horas</option><option>48 horas</option><option>72 horas</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label class="f">Valor total da OS (R$)</label>
+          <input type="number" id="f-total" value="450" min="0" step="10">
+        </div>
+        <div>
+          <label class="f">Comissão da AR (%)</label>
+          <input type="number" id="f-com" value="15" min="0" max="100">
+        </div>
+      </div>
+      <div class="hint" id="f-liq">Líquido para o parceiro: <b>R$ 382,50</b> — é isso que o aceitante pode dividir com quem ele chamar.</div>
+
+      <label class="f">Para quem vai a oferta</label>
+      <div class="stack">
+        <label class="radio-card on" id="rc-all">
+          <input type="radio" name="dest" checked>
+          <div><div class="rc-t">Todos da categoria <span style="color:#888;font-weight:500">(corrida)</span></div>
+          <div class="rc-d">Vai pra todos os parceiros ativos de <b id="rc-cat-nome">Manutenção</b> — quem aceitar primeiro leva.</div></div>
+        </label>
+        <label class="radio-card" id="rc-esp">
+          <input type="radio" name="dest">
+          <div><div class="rc-t">Parceiros específicos</div>
+          <div class="rc-d">Escolhe um, vários ou quantos quiser da lista abaixo.</div></div>
+        </label>
+      </div>
+
+      <div id="sel-area" style="display:none">
+        <label class="f">Parceiros da categoria — marque os escolhidos</label>
+        <div class="partner-list" id="p-list"></div>
+        <div class="hint">Selecionados: <b id="sel-count">0</b></div>
+      </div>
+
+      <label class="f">Tipo de OS do documento</label>
+      <div class="stack">
+        <label class="radio-card on" data-os="ar">
+          <input type="radio" name="ostipo" checked>
+          <div><div class="rc-t">📄 OS do AR Consertos</div>
+          <div class="rc-d">Template básico da AR. <b style="color:#C9A84C">Travada na marca AR</b> — quem aceitar não consegue mudar, porque a oferta representa a AR Consertos. Liberada pra qualquer um, sem plano.</div></div>
+        </label>
+        <label class="radio-card" data-os="par">
+          <input type="radio" name="ostipo">
+          <div><div class="rc-t">🧰 OS do parceiro (marca dele)</div>
+          <div class="rc-d">Usa o template do parceiro. Com plano → OS personalizada + marcações de conclusão. Sem plano → só o básico.</div></div>
+        </label>
+        <label class="radio-card" data-os="nao">
+          <input type="radio" name="ostipo">
+          <div><div class="rc-t">🚫 Sem OS</div>
+          <div class="rc-d">Só o registro do serviço. Se quem aceitar quiser, ele cria depois — e nesse caso <b style="color:#C9A84C">sempre a OS dele</b>.</div></div>
+        </label>
+      </div>
+
+      <div style="margin-top:20px;display:flex;gap:10px">
+        <button class="btn btn-gold" id="btn-criar">CRIAR OFERTA</button>
+        <button class="btn btn-ghost" onclick="toast('O admin pode voltar e editar <b>tudo</b>: valor, comissão, destino, tipo de OS e equipe — mesmo depois de aceita.')">Como o admin edita?</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">PRÉ-VISUALIZAÇÃO</div>
+      <div class="stats" style="grid-template-columns:1fr 1fr">
+        <div class="stat gold"><div class="v" id="pv-total">R$ 450</div><div class="k">Valor total</div></div>
+        <div class="stat green"><div class="v" id="pv-liq">R$ 382</div><div class="k">Líquido p/ parceiro</div></div>
+      </div>
+      <label class="f">Destino</label>
+      <div class="chips" id="pv-destino"><span class="chip cat">Todos · Manutenção</span></div>
+      <label class="f">Documento</label>
+      <div class="chips"><span class="chip" id="pv-os">OS do AR Consertos</span></div>
+      <label class="f">Notificação</label>
+      <div class="hint" id="pv-notif">Notificação push + aparece na aba <b>Ofertas</b> de cada parceiro da categoria até o tempo acabar.</div>
+      <div class="note" style="margin-top:18px">💡 <div>Oferta é <b>fluxo separado de ficha</b>: não consome o limite de fichas do plano (Básico = 2), e o contador “X/Y serviços ativas” <b>não soma oferta</b>.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TAB 2 — EQUIPE E VALORES ============ -->
+<section class="panel" id="p-detalhe">
+  <h2 class="sec">Detalhe do serviço: <span>Equipe e Valores</span></h2>
+  <p class="sec-desc">Quem aceitou a oferta (ou criou a ficha) é o dono. Ele chama quem quiser e define <b style="color:#C9A84C">quanto cada um recebe</b> do líquido (total − comissão). Só notificação, sem convite pra aceitar. Admin pode tudo, sempre.</p>
+
+  <div class="card">
+    <div class="team-head">
+      <div>
+        <div style="font-size:11px;letter-spacing:1.4px;color:var(--muted);font-weight:700;text-transform:uppercase">OS #1042 · Cliente: João da Silva</div>
+        <div style="font-family:var(--font-head);font-size:24px;letter-spacing:1.3px;margin-top:3px">TROCA DE COMPRESSOR · <span style="color:var(--gold)">R$ 450,00</span></div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <div class="seg" id="seg-plano">
+          <button class="on" data-p="basico">Plano Básico</button>
+          <button data-p="premium">Plano Premium</button>
+        </div>
+        <div class="seg" id="seg-modo">
+          <button class="on" data-m="parceiro">Ver como PARCEIRO</button>
+          <button data-m="admin">Ver como ADMIN</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="stats" style="margin-bottom:18px">
+      <div class="stat"><div class="v">R$ 450</div><div class="k">Total da OS</div></div>
+      <div class="stat"><div class="v" style="color:#ff6b74">− 15%</div><div class="k">Comissão AR</div></div>
+      <div class="stat green"><div class="v">R$ 382,50</div><div class="k">Líquido (divide)</div></div>
+    </div>
+
+    <div class="admin-banner" id="adm-banner">🛡️ <div><b>Modo admin:</b> pode adicionar e remover qualquer pessoa e editar <b>todos</b> os valores — inclusive o do dono — em qualquer oferta ou ficha, a qualquer momento.</div></div>
+
+    <div class="card-title">👥 EQUIPE E VALORES <span style="margin-left:auto;font-family:var(--font-body);font-size:11px;color:var(--muted);font-weight:600" id="limite-txt">Limite do plano: 1 de 1</span></div>
+
+    <div id="team-rows"></div>
+
+    <div class="meter">
+      <div class="meter-top">
+        <span class="lbl">Soma dos valores definidos</span>
+        <span class="val" id="m-val">R$ 0,00 / R$ 382,50</span>
+      </div>
+      <div class="bar"><div class="fill" id="m-fill" style="width:0%"></div></div>
+      <div class="meter-msg ok" id="m-msg">Dentro do limite — salve quando quiser.</div>
+    </div>
+
+    <div class="team-foot">
+      <div class="own-share">O dono fica com: <b id="own-share">R$ 382,50</b></div>
+      <div style="display:flex;gap:10px">
+        <button class="btn btn-ghost btn-sm" id="btn-add">+ ADICIONAR PESSOA</button>
+        <button class="btn btn-gold btn-sm" id="btn-save">SALVAR VALORES</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">📌 <div><b>MP conectado no adicionado</b> → o pagamento tenta split automático no Mercado Pago. <b>Sem MP</b> → fica só o registro (quanto cada um recebe) e o dono repassa por fora. A pessoa adicionada <b>vê o serviço na lista dela</b> e recebe notificação ao entrar — mas não precisa aceitar.</div></div>
+</section>
+
+<!-- ============ TAB 3 — OS & GARANTIA ============ -->
+<section class="panel" id="p-os">
+  <h2 class="sec">Documento: <span>OS &amp; Garantia</span></h2>
+  <p class="sec-desc">O tipo de OS vem da oferta (escolhido pelo admin). Troque o plano do parceiro e o tipo de OS pra ver como cada combinação fica.</p>
+
+  <div class="grid2">
+    <div class="card">
+      <div class="card-title">TIPO DE OS DA OFERTA</div>
+      <div class="seg" id="seg-doc" style="margin-bottom:16px">
+        <button class="on" data-d="ar">AR Consertos</button>
+        <button data-d="par">Do parceiro</button>
+        <button data-d="nao">Sem OS</button>
+      </div>
+      <div class="seg" id="seg-plan" style="margin-bottom:16px">
+        <button class="on" data-p="basico">Plano Básico (sem premium)</button>
+        <button data-p="premium">Plano Premium</button>
+      </div>
+      <div id="doc-slot"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">O QUE MUDA</div>
+      <div id="os-expl"></div>
+      <div class="garantia-box" id="gar-box">
+        <div class="ico">🛡️</div>
+        <div><div class="t" id="gar-t">Garantia em PDF</div><div class="d" id="gar-d">—</div></div>
+        <button class="btn btn-gold btn-sm" id="gar-btn">GERAR</button>
+      </div>
+      <div class="note" style="margin-top:14px">🔒 <div>A <b>OS do AR Consertos</b> nunca muda de marca — é documento da empresa, representando a AR, com parceiro ou sem. Quem aceitar só consegue gerar a <b>OS dele</b> quando a oferta veio como “sem OS” ou “OS do parceiro”.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TAB 4 — RESUMO ============ -->
+<section class="panel" id="p-resumo">
+  <h2 class="sec">Resumo do <span>plano acordado</span></h2>
+  <p class="sec-desc">Tudo que conversamos até agora — é daqui que sai o desenho final antes de escrever código.</p>
+
+  <div class="card">
+    <div class="grp-title">OFERTA</div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Oferta ≠ ficha</div><div class="d">Fluxo separado: <b>não conta no limite</b> de fichas do plano e o contador de serviços ativos <b>não soma oferta</b>.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Destino: múltiplos ou todos</div><div class="d">Admin marca <b>um, vários específicos</b> ou deixa <b>todos da categoria</b> (corrida).</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Admin edita tudo, sempre</div><div class="d">Valor, comissão, tempo, destino, tipo de OS e equipe — mesmo <b>depois de aceita</b>.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">3 tipos de OS</div><div class="d"><b>AR Consertos</b> (travada na marca, liberada sem plano) · <b>do parceiro</b> (usa template dele) · <b>sem OS</b> (parceiro cria depois, sempre a dele).</div></div></div>
+
+    <div class="grp-title">EQUIPE E VALORES</div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Dono divide o líquido como quiser</div><div class="d">Escolhe <b>quanto cada adicionado recebe</b> de (total − comissão); sobra é dele.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Validação</div><div class="d">Bloqueia se a <b>soma passar do líquido</b>.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Quem pode ser adicionado</div><div class="d"><b>Qualquer parceiro ativo</b>, respeitando o limite de afiliados do plano (Básico = 1).</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Só notificação</div><div class="d">Adicionado <b>não precisa aceitar</b>; vê o serviço na lista dele e é avisado ao entrar.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Vale pra oferta E ficha</div><div class="d">Mesmo sistema nos dois — afiliado da ficha passa a ter valor definido.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Admin pode tudo</div><div class="d">Adiciona, remove e ajusta valores em qualquer equipe, a qualquer momento.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Onde mexe</div><div class="d">Na página de <b>detalhe do serviço</b> (aba/seção Equipe e Valores).</div></div></div>
+
+    <div class="grp-title">PAGAMENTO</div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Tenta split real, senão registro</div><div class="d">Se <b>todos</b> tiverem MP conectado → divide o pagamento de verdade no Mercado Pago. Se algum não tiver → só o registro interno e o dono repassa por fora.</div></div></div>
+
+    <div class="grp-title">OS &amp; GARANTIA</div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">OS AR = travada, sem plano</div><div class="d">Enquanto a OS do AR estiver ativa, <b>não dá pra mudar</b> — representa a AR Consertos.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Sem plano → OS básica</div><div class="d">Só o básico, sem detalhes. <b>Com plano</b> → OS personalizada com marcações de conclusão, sem ser igual à da AR.</div></div></div>
+    <div class="dec"><span class="ok">✓</span><div><div class="t">Garantia segue o plano</div><div class="d">Premium/Cortesia → pode gerar garantia (PDF) na OS da oferta. Sem plano → sem garantia.</div></div></div>
+  </div>
+</section>
+
+</main>
+
+<!-- modal adicionar pessoa -->
+<div class="overlay" id="ov">
+  <div class="modal">
+    <h3>ADICIONAR PESSOA</h3>
+    <div class="sub">Qualquer parceiro ativo da plataforma. Ele recebe uma notificação e o serviço aparece na lista dele — não precisa aceitar.</div>
+    <input type="text" id="m-search" placeholder="Buscar por nome…" style="margin-bottom:10px">
+    <div class="partner-list" id="m-list" style="max-height:300px"></div>
+    <div class="limit-warn" id="m-limit" style="display:none"></div>
+    <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
+      <button class="btn btn-ghost btn-sm" id="m-cancel">FECHAR</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ---------- dados ---------- */
+const PARTNERS = [
+  {id:1,name:'Carlos Silva',   cat:'Manutenção',        plano:'Básico',  mp:true},
+  {id:2,name:'Ana Paula',      cat:'Instalação',        plano:'Premium', mp:true},
+  {id:3,name:'João Mendes',    cat:'Manutenção',        plano:'Básico',  mp:false},
+  {id:4,name:'Maria Oliveira', cat:'Higienização',      plano:'Premium', mp:true},
+  {id:5,name:'Rafael Souza',   cat:'Manutenção',        plano:'Cortesia',mp:false},
+  {id:6,name:'Beatriz Lima',   cat:'Instalação',        plano:'Premium', mp:true},
+  {id:7,name:'Diego Santos',   cat:'Manutenção',        plano:'Premium', mp:true},
+  {id:8,name:'Larissa Costa',  cat:'Instalação de Inverter', plano:'Básico', mp:false},
+];
+const TOTAL = () => parseFloat(document.getElementById('f-total').value)||0;
+const COM   = () => (parseFloat(document.getElementById('f-com').value)||0)/100;
+const LIQ   = () => TOTAL()*(1-COM());
+const fmt   = v => 'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const iniciais = n => n.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
+
+let toastTimer;
+function toast(html){const t=document.getElementById('toast');t.innerHTML=html;t.classList.add('on');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),3400);}
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');document.getElementById('p-'+b.dataset.t).classList.add('on');
+  window.scrollTo({top:0,behavior:'smooth'});
+});
+
+/* ---------- TAB 1: criar oferta ---------- */
+let selMode='all', selIds=new Set(), selOs='ar';
+
+function renderPList(){
+  const cat=document.getElementById('f-cat').value;
+  const list=document.getElementById('p-list');
+  const items=PARTNERS.filter(p=>p.cat===cat);
+  list.innerHTML = items.length? items.map(p=>`
+    <div class="p-item ${selIds.has(p.id)?'sel':''}" data-id="${p.id}">
+      <div class="check"></div>
+      <div class="avatar">${iniciais(p.name)}</div>
+      <div><div class="p-name">${p.name}</div><div class="p-meta">${p.cat}</div></div>
+      <span class="tag ${p.mp?'mp':'nomp'}">${p.mp?'MP conectado':'Sem MP'}</span>
+      <span class="tag ${p.plano==='Básico'?'basico':'premium'}">${p.plano}</span>
+    </div>`).join('') : `<div style="padding:20px;text-align:center;color:#666;font-size:12.5px">Nenhum parceiro ativo nesta categoria.</div>`;
+  list.querySelectorAll('.p-item').forEach(el=>el.onclick=()=>{
+    if(selMode!=='esp')return;
+    const id=+el.dataset.id;
+    selIds.has(id)?selIds.delete(id):selIds.add(id);
+    renderPList();renderPreview();
+  });
+}
+function renderPreview(){
+  const cat=document.getElementById('f-cat').value;
+  const tot=TOTAL();
+  document.getElementById('pv-total').textContent='R$ '+tot.toFixed(0);
+  document.getElementById('pv-liq').textContent='R$ '+LIQ().toFixed(0);
+  document.getElementById('rc-cat-nome').textContent=cat;
+  document.getElementById('f-liq').innerHTML='Líquido para o parceiro: <b>'+fmt(LIQ())+'</b> — é isso que o aceitante pode dividir com quem ele chamar.';
+  const d=document.getElementById('pv-destino');
+  if(selMode==='all') d.innerHTML=`<span class="chip cat">Todos · ${cat}</span>`;
+  else{
+    const sel=PARTNERS.filter(p=>selIds.has(p.id));
+    d.innerHTML = sel.length? sel.map(p=>`<span class="chip">${p.name}</span>`).join('') : `<span class="chip" style="background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.15);color:#888">nenhum marcado</span>`;
+  }
+  const osN={ar:'OS do AR Consertos',par:'OS do parceiro',nao:'Sem OS'}[selOs];
+  document.getElementById('pv-os').textContent=osN;
+  document.getElementById('pv-notif').innerHTML = selMode==='all'
+    ? `Notificação push + aparece na aba <b>Ofertas</b> de todos os ${PARTNERS.filter(p=>p.cat===cat).length} parceiros de ${cat} até o tempo acabar.`
+    : `Notificação push só para os <b>${selIds.size}</b> parceiro(s) marcado(s).`;
+}
+document.getElementById('rc-all').onclick=()=>{selMode='all';
+  document.getElementById('rc-all').classList.add('on');document.getElementById('rc-esp').classList.remove('on');
+  document.getElementById('sel-area').style.display='none';renderPreview();};
+document.getElementById('rc-esp').onclick=()=>{selMode='esp';
+  document.getElementById('rc-esp').classList.add('on');document.getElementById('rc-all').classList.remove('on');
+  document.getElementById('sel-area').style.display='block';renderPList();renderPreview();};
+document.querySelectorAll('[data-os]').forEach(el=>el.onclick=()=>{
+  document.querySelectorAll('[data-os]').forEach(x=>x.classList.remove('on'));
+  el.classList.add('on');selOs=el.dataset.os;renderPreview();});
+document.getElementById('f-cat').onchange=()=>{selIds.clear();renderPList();renderPreview();};
+document.getElementById('f-total').oninput=renderPreview;
+document.getElementById('f-com').oninput=renderPreview;
+document.getElementById('btn-criar').onclick=()=>{
+  if(selMode==='esp'&&selIds.size===0)return toast('Marque ao menos <b>um parceiro</b> ou volte pra “todos da categoria”.');
+  const n=selMode==='all'?PARTNERS.filter(p=>p.cat===document.getElementById('f-cat').value).length:selIds.size;
+  toast(`Oferta criada! 🚀 Enviada para <b>${n}</b> parceiro(s) · ${n} notificação(ões) enviada(s) · tipo de OS: <b>${{ar:'AR Consertos',par:'do parceiro',nao:'sem OS'}[selOs]}</b>`);
+};
+renderPList();renderPreview();
+
+/* ---------- TAB 2: equipe e valores ---------- */
+const LIQ_FIXO = 382.50;
+let team=[{id:'owner',name:'Você (dono da OS)',owner:true,value:0,mp:true}];
+let plano='basico', modo='parceiro';
+const limite = () => plano==='basico'?1:Infinity;
+
+function renderTeam(){
+  const rows=document.getElementById('team-rows');
+  const adds=team.filter(t=>!t.owner);
+  const soma=adds.reduce((s,t)=>s+t.value,0);
+  const ownerVal=modo==='admin'?team[0].value:Math.max(0,LIQ_FIXO-soma);
+
+  rows.innerHTML = team.map((t,i)=>`
+    <div class="t-row ${t.owner?'owner':''}" style="animation-delay:${i*40}ms">
+      <div class="avatar">${t.owner?'★':iniciais(t.name)}</div>
+      <div style="min-width:0">
+        <div class="p-name">${t.name}</div>
+        <div class="p-meta">${t.owner?'Dono · aceitou a oferta':(t.mp?'MP conectado → tenta split automático':'Sem MP → só registro, repassa por fora')}</div>
+      </div>
+      <span class="t-role ${t.owner?'dono':'add'}">${t.owner?'Dono':'Adicionado'}</span>
+      <div class="t-val">
+        <span>R$</span>
+        ${ (t.owner && modo!=='admin')
+            ? `<div class="auto">${fmt(ownerVal)}</div>`
+            : `<input type="number" min="0" step="10" value="${t.value||''}" placeholder="0,00" data-i="${i}">` }
+      </div>
+      ${t.owner?'<div style="width:28px"></div>':`<button class="rm" data-rm="${i}" title="Remover">✕</button>`}
+    </div>`).join('');
+
+  rows.querySelectorAll('input').forEach(inp=>inp.oninput=()=>{
+    team[+inp.dataset.i].value=parseFloat(inp.value)||0;updateMeter();});
+  rows.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{
+    const t=team[+b.dataset.rm];team.splice(+b.dataset.rm,1);
+    toast(`<b>${t.name}</b> removido da equipe.`);renderTeam();});
+
+  document.getElementById('limite-txt').textContent =
+    limite()===Infinity? 'Limite do plano: ilimitado (Premium)' : `Limite do plano: ${adds.length} de ${limite()}`;
+  updateMeter();
+}
+function updateMeter(){
+  const soma=team.filter(t=>!t.owner).reduce((s,t)=>s+t.value,0);
+  const pct=Math.min(100,(soma/LIQ_FIXO)*100);
+  const fill=document.getElementById('m-fill');
+  fill.style.width=pct+'%';
+  const over=soma>LIQ_FIXO+0.001;
+  fill.classList.toggle('over',over);
+  document.getElementById('m-val').textContent=fmt(soma)+' / '+fmt(LIQ_FIXO);
+  const msg=document.getElementById('m-msg');
+  if(over){msg.className='meter-msg bad';msg.textContent='Soma passou do líquido em '+fmt(soma-LIQ_FIXO)+' — bloqueado, ajuste os valores.';}
+  else{msg.className='meter-msg ok';msg.textContent='Dentro do limite — salve quando quiser.';}
+  document.getElementById('own-share').textContent=fmt(Math.max(0,LIQ_FIXO-soma));
+  document.getElementById('btn-save').disabled=over;
+}
+document.getElementById('btn-add').onclick=()=>{
+  const limiteAtingido=team.filter(t=>!t.owner).length>=limite();
+  const modalList=document.getElementById('m-list');
+  const warn=document.getElementById('m-limit');
+  function renderModal(q=''){
+    const used=new Set(team.map(t=>t.id));
+    const items=PARTNERS.filter(p=>p.name.toLowerCase().includes(q.toLowerCase()));
+    modalList.innerHTML=items.map(p=>{
+      const already=used.has(p.id);
+      const blocked=already||limiteAtingido;
+      return `<div class="p-item ${blocked?'off':''}" data-id="${p.id}">
+        <div class="avatar">${iniciais(p.name)}</div>
+        <div><div class="p-name">${p.name}</div><div class="p-meta">${p.cat} · ${p.plano}</div></div>
+        <span class="tag ${p.mp?'mp':'nomp'}">${p.mp?'MP':'sem MP'}</span>
+        ${already?'<span class="tag basico">já está</span>':''}
+      </div>`;}).join('')||'<div style="padding:16px;text-align:center;color:#666;font-size:12.5px">Nada encontrado.</div>';
+    modalList.querySelectorAll('.p-item:not(.off)').forEach(el=>el.onclick=()=>{
+      const p=PARTNERS.find(x=>x.id===+el.dataset.id);
+      team.push({id:p.id,name:p.name,value:0,mp:p.mp});
+      closeOv();renderTeam();
+      toast(`<b>${p.name}</b> adicionado à equipe — ele recebeu uma notificação e o serviço já aparece na lista dele. 💛 Defina o valor dele.`);
+    });
+  }
+  warn.style.display = limiteAtingido?'block':'none';
+  if(limiteAtingido) warn.innerHTML = plano==='basico'
+    ? '⚠️ <b>Plano Básico</b>: limite de 1 pessoa na equipe (titular + 1). Remova alguém ou faça upgrade pro Premium, que é ilimitado.'
+    : '⚠️ Limite de pessoas atingido.';
+  document.getElementById('m-search').value='';
+  renderModal();
+  document.getElementById('m-search').oninput=e=>renderModal(e.target.value);
+  document.getElementById('ov').classList.add('on');
+};
+function closeOv(){document.getElementById('ov').classList.remove('on');}
+document.getElementById('m-cancel').onclick=closeOv;
+document.getElementById('ov').onclick=e=>{if(e.target.id==='ov')closeOv();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeOv();});
+
+document.getElementById('btn-save').onclick=()=>{
+  const soma=team.filter(t=>!t.owner).reduce((s,t)=>s+t.value,0);
+  if(soma>LIQ_FIXO)return toast('❌ Soma dos valores passa do líquido.');
+  toast(`Valores salvos! 👌 Equipe: ${team.length} pessoa(s) · dono fica com <b>${fmt(Math.max(0,LIQ_FIXO-soma))}</b>`);
+};
+document.querySelectorAll('#seg-plano button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#seg-plano button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');plano=b.dataset.p;
+  const adds=team.filter(t=>!t.owner).length;
+  if(adds>limite()){
+    while(team.filter(t=>!t.owner).length>limite()) team.pop();
+    toast('⚠️ Plano alterado pra <b>Básico</b> — pessoas acima do limite (1) foram removidas da equipe.');
+  }
+  renderTeam();
+});
+document.querySelectorAll('#seg-modo button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#seg-modo button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');modo=b.dataset.m;
+  document.getElementById('adm-banner').classList.toggle('on',modo==='admin');
+  renderTeam();
+  if(modo==='admin') toast('🛡️ Agora você é o <b>admin</b>: pode mexer em todos os valores, inclusive o do dono.');
+});
+renderTeam();
+
+/* ---------- TAB 3: OS & Garantia ---------- */
+let docTipo='ar', docPlano='basico';
+function renderDoc(){
+  const slot=document.getElementById('doc-slot');
+  const expl=document.getElementById('os-expl');
+  const garBox=document.getElementById('gar-box');
+  const parNome='CARLOS &amp; FILHOS REFRIGERAÇÃO';
+
+  if(docTipo==='ar'){
+    slot.innerHTML=`
+      <div class="doc ar">
+        <div class="doc-h">
+          <div><div class="doc-brand">AR CONSERTOS</div><div class="doc-sub">Ordem de Serviço · Climatização</div></div>
+          <div class="doc-no">OS nº 1042<br>26/11/2026</div>
+        </div>
+        <b>Cliente:</b> João da Silva · <b>Telefone:</b> (11) 98888-0000<br>
+        <b>Equipamento:</b> Split 12.000 BTUs — Troca de compressor<br>
+        <b>Endereço:</b> Rua das Palmeiras, 210 — São Paulo/SP
+        <table><tr><th>Serviço</th><th>Qtd</th><th>Valor</th></tr>
+        <tr><td>Troca de compressor</td><td>1</td><td>R$ 350,00</td></tr>
+        <tr><td>Carga de gás R-410A</td><td>1</td><td>R$ 100,00</td></tr></table>
+        <div class="sig"><div>Assinatura do cliente</div><div>Assinatura do técnico · AR Consertos</div></div>
+      </div>`;
+    expl.innerHTML=`
+      <div class="dec"><span class="ok">✓</span><div><div class="t">Liberada sem plano</div><div class="d">Qualquer parceiro pode gerar — é o template <b>básico da AR</b>.</div></div></div>
+      <div class="dec"><span class="ok">🔒</span><div><div class="t">Travada na marca AR</div><div class="d">Enquanto estiver ativa, <b>não muda</b>: a oferta representa a AR Consertos.</div></div></div>
+      <div class="dec"><span class="ok">✓</span><div><div class="t">Vale com ou sem plano</div><div class="d">O plano do parceiro <b>não altera</b> este documento.</div></div></div>`;
+    garBox.className='garantia-box';
+    document.getElementById('gar-t').textContent='Garantia em PDF';
+    document.getElementById('gar-d').textContent = docPlano==='premium'
+      ? 'Plano Premium ativo — pode gerar a garantia dessa OS se quiser.'
+      : 'Sem plano Premium/Cortesia — garantia indisponível (OS da AR segue liberada, garantia não).';
+    document.getElementById('gar-btn').disabled = docPlano!=='premium';
+    document.getElementById('gar-btn').onclick=()=>toast('🛡️ Garantia gerada! PDF disponível no histórico.');
+  }
+
+  if(docTipo==='par'){
+    if(docPlano==='premium'){
+      slot.innerHTML=`
+        <div class="doc par">
+          <div class="doc-h">
+            <div><div class="doc-brand">${parNome}</div><div class="doc-sub">Ordem de Serviço · Parceiro AR Consertos</div></div>
+            <div class="doc-no">OS nº 1042<br>26/11/2026</div>
+          </div>
+          <b>Cliente:</b> João da Silva · <b>Telefone:</b> (11) 98888-0000<br>
+          <b>Equipamento:</b> Split 12.000 BTUs — Troca de compressor<br>
+          <b>Endereço:</b> Rua das Palmeiras, 210 — São Paulo/SP
+          <table><tr><th>Serviço</th><th>Qtd</th><th>Valor</th></tr>
+          <tr><td>Troca de compressor</td><td>1</td><td>R$ 350,00</td></tr>
+          <tr><td>Carga de gás R-410A</td><td>1</td><td>R$ 100,00</td></tr></table>
+          <div class="conc"><b>✔ MARCAÇÃO DE CONCLUSÃO</b>
+            <label><input type="checkbox" checked> Equipamento testado e funcionando</label>
+            <label><input type="checkbox" checked> Áreas limpas e equipamento liberado</label>
+            <label><input type="checkbox"> Cliente orientado sobre uso e manutenção</label>
+          </div>
+          <div class="sig"><div>Assinatura do cliente</div><div>Assinatura do técnico</div></div>
+        </div>`;
+      expl.innerHTML=`
+        <div class="dec"><span class="ok">✓</span><div><div class="t">Personalizada (Premium)</div><div class="d">Template do parceiro + <b>marcações de conclusão</b> — dá o norte do que foi feito, sem ser igual ao da AR.</div></div></div>
+        <div class="dec"><span class="ok">✓</span><div><div class="t">Garantia liberada</div><div class="d">Premium/Cortesia pode gerar o PDF de garantia dessa OS.</div></div></div>`;
+      garBox.className='garantia-box';
+      document.getElementById('gar-t').textContent='Garantia em PDF';
+      document.getElementById('gar-d').textContent='Plano Premium — pode gerar a garantia dessa OS se quiser.';
+      document.getElementById('gar-btn').disabled=false;
+      document.getElementById('gar-btn').onclick=()=>toast('🛡️ Garantia gerada! PDF disponível no histórico.');
+    }else{
+      slot.innerHTML=`
+        <div class="doc par">
+          <div class="doc-h">
+            <div><div class="doc-brand" style="color:#555">${parNome}</div><div class="doc-sub">Ordem de Serviço</div></div>
+            <div class="doc-no">OS nº 1042</div>
+          </div>
+          <b>Cliente:</b> João da Silva<br>
+          <b>Serviço:</b> Troca de compressor — Split 12.000 BTUs<br>
+          <b>Valor:</b> R$ 450,00
+          <div class="sig"><div>Assinatura do cliente</div><div>Técnico</div></div>
+        </div>
+        <div class="lock-ov"><div class="ico">⬇️</div>
+          <div class="t">OS BÁSICA — SÓ O BÁSICO</div>
+          <div class="d">Sem plano Premium a OS dele vem bem simples, sem detalhes e sem marcação de conclusão. Faça upgrade pra personalizar.</div>
+        </div>`;
+      expl.innerHTML=`
+        <div class="dec"><span class="ok">⚠️</span><div><div class="t">Só o básico (sem plano)</div><div class="d">OS com a marca dele, mas <b>sem detalhes</b> — sem marcações de conclusão.</div></div></div>
+        <div class="dec"><span class="ok">✓</span><div><div class="t">Upgrade personaliza</div><div class="d">Com Premium vem a OS <b>personalizada</b> com checklist de conclusão.</div></div></div>`;
+      garBox.className='garantia-box blocked';
+      document.getElementById('gar-t').textContent='Garantia indisponível';
+      document.getElementById('gar-d').textContent='Exige plano Premium ou Cortesia.';
+      document.getElementById('gar-btn').disabled=true;
+    }
+  }
+
+  if(docTipo==='nao'){
+    slot.innerHTML=`
+      <div class="empty-doc"><div class="ico">🚫</div>
+        <div class="t">OFERTA SEM OS</div>
+        <div class="d">Só o registro do serviço. Se quem aceitar quiser documentar, ele cria depois — e nesse caso <b style="color:#C9A84C">sempre a OS com a marca dele</b> (básica sem plano, personalizada com Premium).</div>
+      </div>`;
+    expl.innerHTML=`
+      <div class="dec"><span class="ok">✓</span><div><div class="t">Parceiro cria depois</div><div class="d">No detalhe do serviço aparece o botão <b>“Criar OS”</b>.</div></div></div>
+      <div class="dec"><span class="ok">✓</span><div><div class="t">Sempre a OS dele</div><div class="d">Nesse caminho ele <b>não escolhe</b> a do AR — vem sempre a OS com a marca dele.</div></div></div>`;
+    garBox.className='garantia-box '+(docPlano==='premium'?'':'blocked');
+    document.getElementById('gar-t').textContent='Garantia em PDF';
+    document.getElementById('gar-d').textContent = docPlano==='premium'
+      ? 'Premium — pode gerar garantia quando existir a OS dele.'
+      : 'Sem OS e sem plano — sem garantia.';
+    document.getElementById('gar-btn').disabled = docPlano!=='premium';
+    document.getElementById('gar-btn').onclick=()=>toast('🛡️ Garantia gerada! PDF disponível no histórico.');
+  }
+}
+document.querySelectorAll('#seg-doc button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#seg-doc button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');docTipo=b.dataset.d;renderDoc();});
+document.querySelectorAll('#seg-plan button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#seg-plan button').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');docPlano=b.dataset.p;renderDoc();});
+renderDoc();
+</script>
+</body>
+</html>
