@@ -554,7 +554,12 @@ export async function POST(req: Request) {
     const targetId =
       orderItemId !== undefined ? String(orderItemId) : orderId ?? serviceOrderId!;
 
-    const { data: intent, error: intentError } = await db.rpc(
+    // A intenção é do USUÁRIO: a RPC usa auth.uid() para gravar user_id
+    // e escopar a leitura. Sob service_role auth.uid() é nulo e ela
+    // aborta com "Não autenticado" (quebrava 100% do checkout).
+    // É SECURITY DEFINER, então o INSERT ignora RLS e funciona com o
+    // client da sessão. As RPCs de crédito abaixo continuam em `db`.
+    const { data: intent, error: intentError } = await supabase.rpc(
       "acquire_payment_intent",
       {
         p_client_intent_id: clientIntentId,

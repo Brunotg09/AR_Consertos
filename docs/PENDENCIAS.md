@@ -13,7 +13,8 @@ Entrega em `supabase/migrations/20261130043404_homologacao_segura.sql`
 `docs/HOMOLOGACAO.md` (roteiro) + `docs/HOMOLOGACAO_RESULTADOS.md` (relatório).
 
 **Verificações:** encoding ✅ · lint ✅ · typecheck ✅ · **162 testes unitários** ✅ · build ✅ (env fictício).
-**Não executado:** pgTAP (Docker parado) e E2E (exige banco separado). Nenhum commit/push.
+**Não executado:** pgTAP (Docker parado) e E2E (exige banco separado).
+**Git:** commit + push feitos em 30/11 (`3740a2b` docs · `e2bc514` código).
 
 Corrigido: exposição pública de `partners`, IDOR de equipe, RPC de avaliação com
 `SELECT *`, 2FA contornável por API, `profiles.partner_id` autoatribuível, cookies
@@ -22,11 +23,29 @@ cobrança dupla por chave instável, lost update em `apply_so_payment`, parciais
 ignoradas no restante, sync OS→item estourando CHECK, SSRF do logo e spoofing de
 notificações.
 
+### 🐛 Bug pós-aplicação (30/11): guarda de `service_role` — novo SQL pendente
+
+Aplicada a migration acima, dois fluxos quebraram porque usam o client
+`service_role` e as novas guardas não o reconheciam:
+
+| Sintoma | Causa | Correção |
+| --- | --- | --- |
+| `GET /api/partner/service-team` → **500** (`P0001: Não autorizado a ler o valor deste serviço`); equipe nunca carrega na OS | `get_service_net_total` lia só `request.jwt.claim.role`, setting que o PostgREST **não expõe** (sob `service_role` o valor era `''`) | **SQL:** `supabase/migrations/20261130222850_fix_get_service_net_total_service_role.sql` — usa `auth.role()`, mesmo padrão das guardas irmãs (`apply_so_payment`, `credit_order_item_payment`) |
+| **Checkout** `POST /api/mercadopago/pay` → 500 "Não foi possível iniciar o pagamento" (confirmado por probe: `acquire_payment_intent` → `Não autenticado` sob `service_role`) | rota chamava a RPC com `service_role`; a RPC exige `auth.uid()` para gravar `user_id` | **Código (já alterado):** `app/api/mercadopago/pay/route.ts` passa a chamar `acquire_payment_intent` com o client da **sessão** (a RPC é `SECURITY DEFINER`, o INSERT ignora RLS) |
+
+- [ ] **Aplicar** `supabase/migrations/20261130222850_fix_get_service_net_total_service_role.sql`
+      (idempotente, mesma assinatura — SQL Editor ou `psql`, após a homologação).
+- [ ] Smoke check: `SELECT pg_get_functiondef('public.get_service_net_total(uuid)'::regprocedure);`
+      → deve conter `COALESCE(auth.role(), current_user)`; depois, abrir uma OS
+      no portal do parceiro sem o toast "Não foi possível carregar a equipe".
+- [ ] Smoke check de checkout: PIX/cartão em teste criando a intenção sem 500.
+
 ### Continua bloqueando o go-live
 
-- [ ] **Aplicar a migration** (manual, após backup) e rodar os 47 testes pgTAP.
-- [ ] **Reembolso / chargeback / inadimplência** — decisão de negócio.
-- [ ] **Regra de trial e transição promocional** — decisão de negócio.
+- [x] **Aplicar a migration** de homologação (aplicada em 30/11; confirmada pela guarda `P0001` que ela criou no banco).
+- [ ] **Rodar os 47 testes pgTAP** (Docker parado — única pendência da homologação).
+- [ ] **Reembolso / chargeback / inadimplência** — spec aprovada (`docs/superpowers/specs/2026-11-30-pagamentos-regras-negocio-design.md`), plano pronto; falta implementar (T1–T12).
+- [ ] **Regra de trial e transição promocional** — mesma spec/plano acima.
 - [ ] Rate limit distribuído (hoje em memória por instância).
 - [ ] E2E de pagamento em banco de homologação.
 

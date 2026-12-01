@@ -1,10 +1,13 @@
 # Homologação — como revisar e aplicar a migration de segurança
 
 **Arquivo único:** `supabase/migrations/20261130043404_homologacao_segura.sql`
+**Correção posterior (30/11):** `supabase/migrations/20261130222850_fix_get_service_net_total_service_role.sql` — aplicar **depois** do arquivo acima (ver seção 7)
 **Testes de banco:** `supabase/tests/homologacao_segura_test.sql` (pgTAP)
 **Criada por:** `supabase migration new homologacao_segura` (CLI)
 
-> Nada disto foi aplicado ao banco principal. A aplicação é manual e sua.
+> **Atualizado em 30/11:** o arquivo principal **foi aplicado** ao banco (confirmado
+> pela guarda `P0001` que ele cria em `get_service_net_total`). A correção da
+> **seção 7** continua **pendente de aplicação**. A aplicação é manual e sua.
 
 ---
 
@@ -127,8 +130,54 @@ Rodar com **banco de homologação**, nunca no principal:
 
 ## 6. Fora desta entrega (continua bloqueando o go-live)
 
-- Política de **reembolso / chargeback / inadimplência**
-- Regra de **trial e transição promocional** de planos
+- Política de **reembolso / chargeback / inadimplência** — spec aprovada em
+  `docs/superpowers/specs/2026-11-30-pagamentos-regras-negocio-design.md`
+- Regra de **trial e transição promocional** — mesma spec (30 dias grátis +
+  4×R$ 34,99 → R$ 49,99 a partir da 5ª)
 - PWA, crons não financeiros, observabilidade, rate limit distribuído
 - Revisão de release em ambiente limpo (as migrations antigas não eram
   versionadas; agora estão visíveis no Git)
+
+## 7. Correção de 30/11 — guarda de `service_role` em `get_service_net_total`
+
+**Arquivo:** `supabase/migrations/20261130222850_fix_get_service_net_total_service_role.sql`
+**(idempotente, aplicar DEPOIS do arquivo principal)**
+
+**Sintoma:** com a seção 3 aplicada, `GET /api/partner/service-team` passou a
+retornar **500** (`P0001: Não autorizado a ler o valor deste serviço`) — a equipe
+nunca carregava na página da OS, nem para o dono.
+
+**Causa:** a função lia só o setting individual `request.jwt.claim.role`, que o
+PostgREST deste projeto **não expõe**; sob `service_role` o valor era `''` e a
+função tratava o servidor como cliente anônimo (`auth.uid()` nulo) e rejeitava.
+Confirmado com probe direto na API usando a chave de serviço.
+
+**Correção:** `COALESCE(auth.role(), current_user)` — mesmo padrão das guardas
+irmãs (`apply_so_payment`, `register_so_payment`, `credit_order_item_payment`),
+que já funcionam sob `service_role` (`auth.role()` resolve o papel tanto do
+setting individual quanto do JSON `request.jwt.claims`). A guarda de
+dono/aceitador/membro continua valendo para clientes autenticados.
+
+**Aplicar:**
+
+```bash
+# SQL Editor do Supabase (ou psql), após a migration principal
+```
+
+**Smoke checks:**
+
+```sql
+-- Deve conter a guarda nova
+SELECT pg_get_functiondef('public.get_service_net_total(uuid)'::regprocedure);
+-- esperado: COALESCE(auth.role(), current_user) NOT IN ('service_role', 'postgres')
+```
+
+1. Abrir uma OS no portal do parceiro → equipe carrega, sem toast
+   "Não foi possível carregar a equipe".
+2. Checkout PIX/cartão em teste → sem 500 "Não foi possível iniciar o pagamento"
+   (correção de código em `app/api/mercadopago/pay/route.ts`: a intenção passou
+   a ser criada com o client da **sessão**, como a RPC `acquire_payment_intent`
+   foi desenhada — ela exige `auth.uid()`).
+
+**Rollback:** reaplicar a seção 3 do arquivo principal
+(`20261130043404_homologacao_segura.sql`, linhas 95–137).

@@ -73,8 +73,12 @@ const BASICO: PartnerPlanInfo = {
  * Antes: cada pagina do portal parceiro montava o seu proprio usePartnerPlan()
  * e disparava um fetch separado para /api/partner/plans (varias chamadas por
  * navegacao). Agora todas as instancias compartilham a mesma promise.
+ *
+ * TTL de 5 min: com 30s o banner + pagina + componentes refaziam o fetch a
+ * cada navegacao ("toda hora chamando o plano"). Ate la, subscribe/cancel
+ * limpam o cache na hora via invalidatePartnerPlanCache().
  */
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 5 * 60_000;
 
 type PlansPayload = PlansResponse;
 
