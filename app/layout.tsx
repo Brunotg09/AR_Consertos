@@ -7,6 +7,7 @@ import { SeasonalThemeProvider } from "@/contexts/SeasonalThemeContext";
 import { TwoFAProvider } from "@/contexts/TwoFAProvider";
 import { PwaCleanup } from "@/components/PwaCleanup";
 import { AntiInspectGuard } from "@/components/AntiInspectGuard";
+import { NotificationPermissionModal } from "@/components/NotificationPermissionModal";
 import { OfflineBanner } from "@/hooks/useOffline";
 import type { Metadata, Viewport } from "next";
 import { ThemeProvider } from "next-themes";
@@ -308,6 +309,9 @@ export default function RootLayout({
               </TwoFAProvider>
             </CartProvider>
             <Toaster />
+            {/* Pede a permissão de push (senão o navegador fica em permission=default
+                e os testes de notificação encontram sent: 0) */}
+            <NotificationPermissionModal />
             <GoogleAnalytics />
           </SeasonalThemeProvider>
         </ThemeProvider>
