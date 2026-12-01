@@ -1,5 +1,7 @@
 "use client";
 
+import { getOrCreateClientIntentId } from "@/lib/payment-intent";
+
 import { useEffect, useRef, useState } from "react";
 import {
   Loader2,
@@ -24,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 interface Props {
   open: boolean;
@@ -163,6 +166,16 @@ export default function ProductPaymentModal({
   initialMethod,
   onComplete,
 }: Props) {
+  const { settings } = useSeasonalTheme();
+  const primary = settings?.primary_color || "#C9A84C";
+  const accent = settings?.accent_color || "#E30613";
+  const textColor = "var(--site-text-primary)";
+  const mutedColor = "var(--site-text-muted)";
+  const cardBg = "var(--site-card-bg)";
+  const cardBorder = "var(--site-card-border)";
+  const btnBg = "var(--site-btn-bg)";
+  const btnText = settings?.button_text || "#ffffff";
+
   const [method, setMethod] = useState<Method>(() => {
     if (typeof window !== "undefined") {
       const saved = sessionStorage.getItem(methodKey(orderId));
@@ -282,7 +295,12 @@ export default function ProductPaymentModal({
   const payPix = async () => {
     setLoading(true);
     try {
-      const payload = { orderId, paymentMethod: "pix", amount };
+      const payload = {
+        orderId,
+        paymentMethod: "pix",
+        amount,
+        clientIntentId: getOrCreateClientIntentId("order", orderId),
+      };
       const res = await fetch("/api/mercadopago/pay", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -362,6 +380,7 @@ export default function ProductPaymentModal({
           cardToken,
           cardPaymentMethodId: pmId,
           installments: 1,
+          clientIntentId: getOrCreateClientIntentId("order", orderId),
         }),
       });
       const data = await res.json();
@@ -521,25 +540,30 @@ export default function ProductPaymentModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         hideClose
-        className="flex flex-col gap-0 overflow-hidden border-white/10 bg-[#0f0f0f] p-0 sm:max-w-lg"
+        className="flex flex-col gap-0 overflow-hidden border-white/10 p-0 sm:max-w-lg"
+        style={{ backgroundColor: cardBg }}
       >
         {/* Cabeçalho */}
         <div className="relative border-b border-white/10 px-6 pb-5 pt-6">
           <div
             className="pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full opacity-40 blur-3xl"
-            style={{ background: "radial-gradient(circle, #C9A84C 0%, transparent 70%)" }}
+            style={{ background: `radial-gradient(circle, ${primary} 0%, transparent 70%)` }}
           />
           <div className="relative flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#C9A84C]/30 bg-[#C9A84C]/10 text-[#C9A84C]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border" style={{
+                borderColor: `${primary}30`,
+                backgroundColor: `${primary}10`,
+                color: primary,
+              }}>
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <DialogTitle className="font-bebas text-2xl leading-none tracking-wide text-white">
+                <DialogTitle className="font-bebas text-2xl leading-none tracking-wide" style={{ color: textColor }}>
                   Finalizar Pagamento
                 </DialogTitle>
-                <DialogDescription className="mt-1 text-xs text-white/50">
-                  Pedido <span className="font-semibold text-white/70">#{orderRef}</span> ·
+                <DialogDescription className="mt-1 text-xs" style={{ color: mutedColor }}>
+                  Pedido <span className="font-semibold" style={{ color: textColor }}>#{orderRef}</span> ·
                   Pagamento seguro
                 </DialogDescription>
               </div>
@@ -563,7 +587,7 @@ export default function ProductPaymentModal({
         {/* Valor */}
         <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-6 py-4">
           <span className="text-xs uppercase tracking-wider text-white/40">Total do pedido</span>
-          <span className="font-oswald text-2xl font-bold text-[#C9A84C]">
+          <span className="font-oswald text-2xl font-bold" style={{ color: primary }}>
             R$ {amountLabel}
           </span>
         </div>
@@ -624,31 +648,31 @@ export default function ProductPaymentModal({
                     onClick={() => changeMethod(m.value)}
                     className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
                       method === m.value
-                        ? "border-[#C9A84C]/50 bg-[#C9A84C]/10"
+                        ? `border-[${primary}]/50 bg-[${primary}]/10`
                         : "border-white/10 bg-white/[0.02] hover:border-white/20 hover:bg-white/[0.04]"
                     }`}
                   >
                     <span
                       className={`flex h-9 w-9 items-center justify-center rounded-lg ${
                         method === m.value
-                          ? "bg-[#C9A84C]/15 text-[#C9A84C]"
+                          ? `bg-[${primary}]/15 text-[${primary}]`
                           : "bg-white/[0.04] text-white/50"
                       }`}
                     >
                       {m.icon}
                     </span>
                     <div className="flex-1">
-                      <p className="text-sm font-medium text-white">{m.label}</p>
-                      <p className="text-[11px] text-white/40">{m.note}</p>
+                      <p className="text-sm font-medium text-white" style={{ color: textColor }}>{m.label}</p>
+                      <p className="text-[11px] text-white/40" style={{ color: mutedColor }}>{m.note}</p>
                     </div>
                     <div
                       className={`relative h-4 w-4 rounded-full border-2 transition-colors ${
-                        method === m.value ? "border-[#C9A84C]" : "border-white/20"
+                        method === m.value ? `border-[${primary}]` : "border-white/20"
                       }`}
                     >
                       {method === m.value && (
                         <div className="absolute inset-0 flex items-center justify-center">
-                          <div className="h-1.5 w-1.5 rounded-full bg-[#C9A84C]" />
+                          <div className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: primary }} />
                         </div>
                       )}
                     </div>
@@ -683,6 +707,11 @@ export default function ProductPaymentModal({
               onClick={method === "pix" ? payPix : payCard}
               disabled={loading || (!!qrCode && method === "pix")}
               className="btn-premium-red flex w-full items-center justify-center gap-2 disabled:opacity-50"
+              style={{
+                background: `linear-gradient(135deg, ${btnBg} 0%, ${btnBg}dd 100%)`,
+                color: btnText,
+                boxShadow: `0 4px 14px rgba(${hexToRgb(btnBg)},0.35), inset 0 1px 0 rgba(255,255,255,0.12)`,
+              }}
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
@@ -719,3 +748,11 @@ export default function ProductPaymentModal({
     </Dialog>
   );
 }
+
+/* Converte #RRGGBB -> "r,g,b" para rgba() */
+function hexToRgb(hex: string) {
+  const h = hex.replace("#", "");
+  const bigint = parseInt(h, 16);
+  return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
+}
+

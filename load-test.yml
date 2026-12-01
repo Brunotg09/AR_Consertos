@@ -1,0 +1,66 @@
+config:
+  target: "http://localhost:3100"
+  phases:
+    - name: "Warm up"
+      duration: 30
+      arrivalRate: 5
+      rampTo: 10
+    - name: "Sustained load"
+      duration: 60
+      arrivalRate: 20
+    - name: "Stress peak"
+      duration: 30
+      arrivalRate: 50
+      rampTo: 80
+    - name: "Cool down"
+      duration: 20
+      arrivalRate: 5
+  defaults:
+    headers:
+      User-Agent: "Artillery-LoadTest/1.0"
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    timeout: 15
+  plugins:
+    expect: {}
+scenarios:
+  - name: "Public pages"
+    weight: 60
+    flow:
+      - get:
+          url: "/"
+          capture:
+            - json: "$.title"
+              as: "pageTitle"
+          expect:
+            - statusCode: 200
+      - think: 2
+      - get:
+          url: "/servicos"
+          expect:
+            - statusCode: 200
+      - think: 3
+      - get:
+          url: "/parceiro/servicos"
+          expect:
+            - statusCode: 307
+      - think: 2
+  - name: "API endpoints (unauthenticated)"
+    weight: 25
+    flow:
+      - get:
+          url: "/api/partner/plans"
+          expect:
+            - statusCode: 401
+      - think: 1
+  - name: "Static assets / health"
+    weight: 15
+    flow:
+      - get:
+          url: "/robots.txt"
+          expect:
+            - statusCode: 200
+      - think: 1
+      - get:
+          url: "/sitemap.xml"
+          expect:
+            - statusCode: 200

@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { productUrl, toSlug } from "@/lib/slugify";
 import { useCart } from "@/contexts/CartContext";
 import { useFloatingWidget } from "@/components/FloatingWidget";
+import { productSchema, generateProductMetadata } from "@/lib/seo-schemas";
 import {
   ShoppingCart,
   ChevronLeft,
@@ -204,41 +205,34 @@ export default function ProdutoDetalhePage() {
       })
     : null;
 
+  // JSON-LD Product Schema para Google Shopping/Vitrine
+  const productJsonLd = productSchema({
+    id: product.id,
+    name: product.name,
+    description: product.description || `${product.name} disponível na A.R Conserto`,
+    category: product.category || "Produtos",
+    brand: "A.R Conserto",
+    sku: String(product.id),
+    price: discountedPrice || product.price,
+    originalPrice: discountPct > 0 ? product.price : undefined,
+    discountPercentage: discountPct > 0 ? discountPct : undefined,
+    currency: "BRL",
+    availability: hasStock ? "in_stock" : "out_of_stock",
+    stock: product.stock,
+    condition: product.condition === "novo" ? "new" : product.condition === "usado" ? "used" : "refurbished",
+    images: product.images || [],
+    url: `https://ar-consertos.vercel.app${productUrl(product.id, product.name)}`,
+    sellerName: "A.R Conserto",
+    sellerUrl: "https://ar-consertos.vercel.app",
+    warranty: "Garantia de 90 dias",
+  });
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "Product",
-            name: product.name,
-            description: product.description || `${product.name} disponível na A.R Conserto`,
-            category: product.category,
-            image: product.images?.[0],
-            url: `https://ar-consertos.vercel.app${productUrl(product.id, product.name)}`,
-            brand: {
-              "@type": "Brand",
-              name: "A.R Conserto",
-            },
-            offers: {
-              "@type": "Offer",
-              price: discountedPrice || product.price,
-              priceCurrency: "BRL",
-              availability: hasStock
-                ? "https://schema.org/InStock"
-                : "https://schema.org/OutOfStock",
-              seller: {
-                "@type": "LocalBusiness",
-                name: "A.R Conserto",
-              },
-            },
-            condition: product.condition === "novo"
-              ? "https://schema.org/NewCondition"
-              : product.condition === "usado"
-                ? "https://schema.org/UsedCondition"
-                : "https://schema.org/RefurbishedCondition",
-          }),
+          __html: JSON.stringify(productJsonLd).replace(/</g, "\\u003c"),
         }}
       />
       <div className="space-y-8 lg:space-y-12">

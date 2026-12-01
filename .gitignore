@@ -7,6 +7,8 @@
 
 # testing
 /coverage
+/playwright-report/
+/test-results/
 
 # next.js
 /.next/
@@ -18,6 +20,8 @@
 # misc
 .DS_Store
 *.pem
+dev-load-test.log
+*.log
 
 # debug
 npm-debug.log*
@@ -27,13 +31,33 @@ yarn-error.log*
 # local env files
 .env
 .env*.local
+.env.production
+.env*.production
 
 # vercel
 .vercel
+
+# build artifacts locais
+.next-build/
+.e2e-cookie
+
+# PWA (next-pwa/workbox) — ARTEFATOS DE BUILD, nunca versionar.
+# Versionar um sw.js antigo faz o browser servir JS/CSS corrompidos por 7 dias.
+public/sw.js
+public/sw.js.map
+public/workbox-*.js
+public/workbox-*.js.map
+public/fallback-*.js
+public/worker-*.js
+public/next-safari-fallback.js
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 
-/supabase
+# Supabase: as migrations DEVEM ser versionadas (release reproduzível).
+# Ignorar apenas artefatos locais da CLI.
+supabase/.temp/
+supabase/.branches/
+supabase/.env
 

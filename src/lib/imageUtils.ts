@@ -1,14 +1,32 @@
+import {
+  validateFileClientSide,
+  validateFileServerSide,
+  fileToBuffer,
+  ALLOWED_MIME_TYPES,
+  MAX_FILE_SIZE,
+} from "@/lib/security";
+
 /**
  * Comprime e converte imagem para WebP usando Canvas API.
  * Redimensiona para max_width x max_height (proporcional).
  * Tenta reduzir qualidade até atingir targetKB.
+ * Valida tipo e tamanho antes de processar.
  */
-export function compressImageToWebP(
+export async function compressImageToWebP(
   file: File,
   targetKB = 200,
   maxWidth = 1920,
   maxHeight = 800
 ): Promise<File> {
+  // Validação client-side primeiro
+  const validation = validateFileClientSide(file, {
+    maxSize: MAX_FILE_SIZE,
+    allowedTypes: ALLOWED_MIME_TYPES,
+  });
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -30,7 +48,10 @@ export function compressImageToWebP(
       canvas.height = h;
 
       const ctx = canvas.getContext("2d");
-      if (!ctx) { reject(new Error("Não foi possível criar canvas")); return; }
+      if (!ctx) {
+        reject(new Error("Não foi possível criar canvas"));
+        return;
+      }
 
       ctx.drawImage(img, 0, 0, w, h);
 
@@ -41,7 +62,10 @@ export function compressImageToWebP(
       const tryCompress = () => {
         canvas.toBlob(
           (blob) => {
-            if (!blob) { reject(new Error("Erro ao comprimir imagem")); return; }
+            if (!blob) {
+              reject(new Error("Erro ao comprimir imagem"));
+              return;
+            }
 
             if (blob.size > targetBytes && quality > 0.3 && attempts < 6) {
               quality -= 0.1;
@@ -71,6 +95,42 @@ export function compressImageToWebP(
 
     img.src = url;
   });
+}
+
+/**
+ * Converte URLs do Storage (bucket privado) em URLs ASSINADAS para exibição.
+ * O bucket 'service-order-photos' é privado: a URL "public" devolve 400.
+ * Mantém a URL original se não for possível assinar.
+ */
+export async function signServiceOrderPhotoUrls(
+  supabase: any,
+  urls: (string | null | undefined)[],
+  expiresInSeconds = 60 * 60 * 24
+): Promise<string[]> {
+  const list = (urls || []).filter((u): u is string => typeof u === "string" && u.length > 0);
+  if (!list.length) return [];
+
+  const paths = list.map((u) => {
+    const m = u.match(/\/service-order-photos\/(.+)$/);
+    if (m) return m[1];
+    // já vem como path relativo (so/{orderId}/arquivo)
+    return u.startsWith("so/") ? u : null;
+  });
+
+  if (paths.some((p) => !p)) return list;
+
+  const { data, error } = await supabase.storage
+    .from("service-order-photos")
+    .createSignedUrls(paths as string[], expiresInSeconds);
+
+  if (error || !data || data.length !== paths.length) return list;
+
+  const byPath = new Map<string, string>();
+  for (const d of data) {
+    if (d?.path && d?.signedUrl) byPath.set(d.path, d.signedUrl);
+  }
+
+  return list.map((u, i) => byPath.get(paths[i] as string) || u);
 }
 
 /**

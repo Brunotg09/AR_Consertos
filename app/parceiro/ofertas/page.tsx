@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { usePartnerOffers, type PartnerOffer } from "@/hooks/usePartnerOffers";
-import { formatBRL, offerCountdown, maskAddressForOffer } from "@/lib/partner-utils";
+import { formatBRL, maskAddressForOffer, offerCountdown } from "@/lib/partner-utils";
 import {
   Bell,
   Calendar,
@@ -24,7 +24,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 export default function ParceiroOfertas() {
-  const { offers, loading, acceptOffer } = usePartnerOffers();
+  const { offers, loading, acceptOffer, refresh } = usePartnerOffers();
   const [accepting, setAccepting] = useState<string | null>(null);
   const [selectedOffer, setSelectedOffer] = useState<PartnerOffer | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -32,12 +32,14 @@ export default function ParceiroOfertas() {
   const handleAccept = async (id: string) => {
     setAccepting(id);
     try {
-      const ok = await acceptOffer(id);
-      if (ok) {
+      const res = await acceptOffer(id);
+      if (res.ok) {
         toast.success("Você aceitou o serviço! Acesse a aba Serviços.");
         setSelectedOffer(null);
       } else {
-        toast.error("Este serviço já foi aceito por outro parceiro");
+        toast.error(res.error || "Não foi possível aceitar esta oferta");
+        // Oferta pode ter sido aceita por outro/expirada — sincroniza a lista
+        refresh();
       }
     } finally {
       setAccepting(null);
@@ -65,7 +67,7 @@ export default function ParceiroOfertas() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6">
       <div>
         <h1 className="font-bebas text-4xl tracking-wide text-white">
           Ofertas Disponíveis ({offers.length})

@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   ShoppingBag,
+  Sparkles,
   Users,
   Wrench,
   X,
@@ -25,9 +26,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import NotificationsBell from "@/components/admin/NotificationsBell";
+import { Settings } from "lucide-react";
 
-const adminNavLinks: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; disabled?: boolean; badge?: boolean }[] = [
+// Email do super admin (dono do sistema) — único que vê a aba "Painel"
+const SUPER_ADMIN_EMAIL = "bruno2004antoniotg@gmail.com";
+
+const adminNavLinks: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; disabled?: boolean; badge?: boolean; superOnly?: boolean }[] = [
   { href: "/private/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/private/painel", label: "Painel", icon: Settings, superOnly: true },
   { href: "/private/chat", label: "Chat", icon: MessageCircle, badge: true },
   { href: "/private/estoque", label: "Estoque", icon: Package },
   { href: "/private/pedidos", label: "Pedidos", icon: ShoppingBag },
@@ -37,8 +43,8 @@ const adminNavLinks: { href: string; label: string; icon: React.ComponentType<{ 
   { href: "/private/parceiros/dashboard", label: "Dashboard Parcerias", icon: LayoutDashboard },
   { href: "/private/assinaturas", label: "Assinaturas", icon: RefreshCw },
   { href: "/private/banners", label: "Banners", icon: ImageIcon },
+  { href: "/private/tema", label: "Temas Sazonais", icon: Sparkles },
   { href: "/private/relatorios", label: "Relatórios", icon: FileText },
-
 ];
 
 export default function PrivateLayout({
@@ -50,6 +56,7 @@ export default function PrivateLayout({
   const pathname = usePathname();
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [waitingChatCount, setWaitingChatCount] = useState(0);
@@ -119,6 +126,7 @@ export default function PrivateLayout({
         }
 
         setUser(session.user);
+        setIsSuperAdmin(session.user.email?.toLowerCase() === SUPER_ADMIN_EMAIL);
 
         const { data: adminData } = await withTimeout(
           () => supabase.from("user_private").select("id").eq("id", session.user.id).maybeSingle(),
@@ -277,7 +285,9 @@ export default function PrivateLayout({
           {/* Navigation */}
           <nav className="flex-1 overflow-y-auto p-4">
             <ul className="space-y-1">
-              {adminNavLinks.map((link) => {
+              {adminNavLinks
+                .filter((link) => !link.superOnly || isSuperAdmin)
+                .map((link) => {
                 const Icon = link.icon;
                 const isActive = pathname === link.href;
                 const isDisabled = link.disabled;
@@ -316,8 +326,6 @@ export default function PrivateLayout({
                   </li>
                 );
               })}
-
-              
             </ul>
           </nav>
 

@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import {
   Search,
@@ -784,7 +786,7 @@ export default function ServicosAdminPage() {
                   </button>
                 </div>
                 {pricingIntervals.length === 0 ? (
-                  <p className="text-xs text-white/30">Nenhum intervalo configurado. Clique em "+ Adicionar intervalo".</p>
+                  <p className="text-xs text-white/30">Nenhum intervalo configurado. Clique em &quot;+ Adicionar intervalo&quot;.</p>
                 ) : (
                   <div className="space-y-2">
                     {pricingIntervals.map((interval, idx) => (
@@ -944,3 +946,6 @@ export default function ServicosAdminPage() {
     </div>
   );
 }
+
+
+

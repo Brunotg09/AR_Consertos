@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;700;900&family=Oswald:wght@400;500;700&family=Bebas+Neue&display=swap');
+/* Fontes carregadas via next/font/google no app/layout.tsx (sem @import bloqueante) */
 
 @tailwind base;
 @tailwind components;
@@ -9,6 +9,29 @@
   --font-montserrat: 'Montserrat', sans-serif;
   --font-oswald: 'Oswald', sans-serif;
   --font-bebas: 'Bebas Neue', sans-serif;
+
+  /* ===== Layout Heights (para ajuste dinâmico do conteúdo) ===== */
+  --header-height: 110px;
+  --banner-height: 0px;
+
+  /* ===== Theme defaults (sobrescritas pelo SeasonalThemeContext) ===== */
+  --site-bg: #141414;
+  --site-header-bg: #1a1a1a;
+  --site-header-text: #FFFFFF;
+  --site-footer-bg: #0d1f2d;
+  --site-footer-text: #FFFFFF;
+  --site-card-bg: rgba(34, 34, 34, 0.45);
+  --site-card-text: #FFFFFF;
+  --site-card-border: rgba(255, 255, 255, 0.06);
+  --site-btn-bg: #E30613;
+  --site-btn-text: #FFFFFF;
+  --site-text-primary: #FFFFFF;
+  --site-text-muted: #888888;
+  --brand-primary: #C9A84C;
+  --brand-accent: #E30613;
+  --site-icon-color: #E30613;
+  --section-services-accent: #E30613;
+  --section-inverter-accent: #8B5CF6;
 }
 
 @layer base {
@@ -41,7 +64,8 @@
   }
 
   body {
-    @apply bg-ar-dark text-white antialiased;
+    @apply bg-ar-darker text-white antialiased;
+    background-color: var(--site-bg, #141414);
     font-family: var(--font-inter), Inter, sans-serif;
   }
 
@@ -53,22 +77,22 @@
 @layer components {
   .text-gradient-gold {
     @apply bg-clip-text text-transparent;
-    background-image: linear-gradient(135deg, #C9A84C, #F0E68C, #C9A84C);
+    background-image: linear-gradient(135deg, var(--brand-primary, #C9A84C), #F0E68C, var(--brand-primary, #C9A84C));
   }
 
   /* Glassmorphism base */
   .glass {
-    background: rgba(34, 34, 34, 0.45);
+    background: var(--site-card-bg, rgba(34, 34, 34, 0.45));
     backdrop-filter: blur(16px) saturate(140%);
     -webkit-backdrop-filter: blur(16px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--site-card-border, rgba(255, 255, 255, 0.06));
   }
 
   .glass-strong {
-    background: rgba(34, 34, 34, 0.65);
+    background: var(--site-card-bg, rgba(34, 34, 34, 0.65));
     backdrop-filter: blur(24px) saturate(150%);
     -webkit-backdrop-filter: blur(24px) saturate(150%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--site-card-border, rgba(255, 255, 255, 0.08));
   }
 
   /* Cards convencionais */
@@ -78,10 +102,10 @@
 
   .card-convencional:hover {
     transform: scale(1.02) translateY(-4px);
-    border-color: rgba(227, 6, 19, 0.35);
+    border-color: var(--brand-accent, rgba(227, 6, 19, 0.35));
     box-shadow:
       0 8px 32px rgba(0, 0, 0, 0.35),
-      0 0 40px rgba(227, 6, 19, 0.12),
+      0 0 40px var(--brand-accent, rgba(227, 6, 19, 0.12)),
       inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
@@ -92,10 +116,10 @@
 
   .card-inverter:hover {
     transform: scale(1.02) translateY(-4px);
-    border-color: rgba(139, 92, 246, 0.4);
+    border-color: var(--brand-accent, rgba(139, 92, 246, 0.4));
     box-shadow:
       0 8px 32px rgba(0, 0, 0, 0.35),
-      0 0 40px rgba(139, 92, 246, 0.15),
+      0 0 40px var(--brand-accent, rgba(139, 92, 246, 0.15)),
       inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
@@ -110,10 +134,11 @@
 
   /* Botões premium */
   .btn-premium-red {
-    @apply relative overflow-hidden rounded-xl px-7 py-3 text-sm font-bold text-white transition-all duration-300;
-    background: linear-gradient(135deg, #E30613 0%, #b80510 100%);
+    @apply relative overflow-hidden rounded-xl px-7 py-3 text-sm font-bold transition-all duration-300;
+    background: linear-gradient(135deg, var(--site-btn-bg, #E30613) 0%, color-mix(in srgb, var(--site-btn-bg, #E30613) 78%, black) 100%);
+    color: var(--site-btn-text, #ffffff);
     box-shadow:
-      0 4px 14px rgba(227, 6, 19, 0.35),
+      0 4px 14px color-mix(in srgb, var(--site-btn-bg, #E30613) 40%, transparent),
       0 1px 2px rgba(0, 0, 0, 0.2),
       inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
@@ -121,7 +146,7 @@
   .btn-premium-red:hover {
     transform: translateY(-2px) scale(1.02);
     box-shadow:
-      0 8px 28px rgba(227, 6, 19, 0.45),
+      0 8px 28px color-mix(in srgb, var(--site-btn-bg, #E30613) 55%, transparent),
       0 2px 4px rgba(0, 0, 0, 0.25),
       inset 0 1px 0 rgba(255, 255, 255, 0.2);
   }
@@ -131,10 +156,11 @@
   }
 
   .btn-premium-purple {
-    @apply relative overflow-hidden rounded-xl px-7 py-3 text-sm font-bold text-white transition-all duration-300;
-    background: linear-gradient(135deg, #8B5CF6 0%, #6d28d9 100%);
+    @apply relative overflow-hidden rounded-xl px-7 py-3 text-sm font-bold transition-all duration-300;
+    background: linear-gradient(135deg, var(--section-inverter-accent, #8B5CF6) 0%, color-mix(in srgb, var(--section-inverter-accent, #8B5CF6) 70%, black) 100%);
+    color: var(--site-btn-text, #ffffff);
     box-shadow:
-      0 4px 14px rgba(139, 92, 246, 0.35),
+      0 4px 14px color-mix(in srgb, var(--section-inverter-accent, #8B5CF6) 40%, transparent),
       0 1px 2px rgba(0, 0, 0, 0.2),
       inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
@@ -142,7 +168,7 @@
   .btn-premium-purple:hover {
     transform: translateY(-2px) scale(1.02);
     box-shadow:
-      0 8px 28px rgba(139, 92, 246, 0.45),
+      0 8px 28px color-mix(in srgb, var(--section-inverter-accent, #8B5CF6) 55%, transparent),
       0 2px 4px rgba(0, 0, 0, 0.25),
       inset 0 1px 0 rgba(255, 255, 255, 0.2);
   }
@@ -153,10 +179,10 @@
 
   .btn-premium-gold {
     @apply relative overflow-hidden rounded-xl px-7 py-3 text-sm font-bold transition-all duration-300;
-    background: linear-gradient(135deg, #C9A84C 0%, #a88a3a 100%);
-    color: #1a1a1a;
+    background: linear-gradient(135deg, var(--brand-primary, #C9A84C) 0%, color-mix(in srgb, var(--brand-primary, #C9A84C) 75%, black) 100%);
+    color: var(--site-btn-text, #1a1a1a);
     box-shadow:
-      0 4px 14px rgba(201, 168, 76, 0.3),
+      0 4px 14px color-mix(in srgb, var(--brand-primary, #C9A84C) 35%, transparent),
       0 1px 2px rgba(0, 0, 0, 0.2),
       inset 0 1px 0 rgba(255, 255, 255, 0.25);
   }
@@ -164,19 +190,19 @@
   .btn-premium-gold:hover {
     transform: translateY(-2px) scale(1.02);
     box-shadow:
-      0 8px 28px rgba(201, 168, 76, 0.4),
+      0 8px 28px color-mix(in srgb, var(--brand-primary, #C9A84C) 45%, transparent),
       0 2px 4px rgba(0, 0, 0, 0.25),
       inset 0 1px 0 rgba(255, 255, 255, 0.3);
   }
 
   /* Section divider glow */
   .section-glow-red {
-    background: linear-gradient(90deg, transparent 0%, rgba(227, 6, 19, 0.08) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--section-services-accent, #E30613) 30%, transparent) 50%, transparent 100%);
     height: 1px;
   }
 
   .section-glow-purple {
-    background: linear-gradient(90deg, transparent 0%, rgba(139, 92, 246, 0.08) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--section-inverter-accent, #8B5CF6) 30%, transparent) 50%, transparent 100%);
     height: 1px;
   }
 
@@ -186,11 +212,11 @@
   }
 
   .chat-scroll::-webkit-scrollbar-track {
-    background: #111;
+    background: var(--site-bg, #141414);
   }
 
   .chat-scroll::-webkit-scrollbar-thumb {
-    background: #333;
+    background: var(--site-card-border, #333);
     border-radius: 4px;
   }
 }
@@ -334,3 +360,312 @@
 ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }
 * { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent; }
+
+/* ============================================================ */
+/* Módulo de Temas Sazonais (Black Friday & Natal)              */
+/* ============================================================ */
+
+/* --- Tema Preto padrão (AR Consertos) --- */
+.theme-default {
+  --site-bg: #141414;
+  --site-header-bg: #1a1a1a;
+  --site-header-text: #ffffff;
+  --site-footer-bg: #0d1f2d;
+  --site-footer-text: #ffffff;
+  --site-card-bg: rgba(34, 34, 34, 0.9);
+  --site-card-text: #ffffff;
+  --site-card-border: rgba(255,255,255,0.1);
+  --site-btn-bg: #E30613;
+  --site-btn-text: #ffffff;
+  --site-text-primary: #ffffff;
+  --site-text-muted: rgba(255,255,255,0.5);
+  
+}
+
+/* --- Black Friday: fundo escuro profundo, neônio roxo, urgência --- */
+.theme-black-friday {
+  --site-bg: #0a0a0f;
+  --site-header-bg: #0f0f1a;
+  --site-header-text: #c084fc;
+  --site-footer-bg: #0a0a0f;
+  --site-footer-text: #c084fc;
+  --site-card-bg: rgba(15, 23, 42, 0.95);
+  --site-card-text: #c084fc;
+  --site-card-border: rgba(147, 51, 234, 0.3);
+  --site-btn-bg: #9333ea;
+  --site-btn-text: #ffffff;
+  --site-text-primary: #c084fc;
+  --site-text-muted: rgba(192, 132, 252, 0.5);
+}
+
+.theme-black-friday body {
+  background-color: var(--site-bg, #0a0a0f);
+}
+
+/* --- Natal: vermelho escuro, verde pinheiro, dourado festas --- */
+.theme-christmas {
+  --site-bg: #181010;
+  --site-header-bg: #1a0f0f;
+  --site-header-text: #fca5a5;
+  --site-footer-bg: #181010;
+  --site-footer-text: #fca5a5;
+  --site-card-bg: rgba(24, 16, 16, 0.95);
+  --site-card-text: #fca5a5;
+  --site-card-border: rgba(153, 27, 27, 0.3);
+  --site-btn-bg: #991b1b;
+  --site-btn-text: #ffffff;
+  --site-text-primary: #fca5a5;
+  --site-text-muted: rgba(252, 165, 165, 0.5);
+}
+
+.theme-christmas body {
+  background-color: var(--site-bg, #181010);
+}
+
+/* Tema Personalizado — fundo e cores seguem as variáveis aplicadas via JS */
+.theme-custom body {
+  background-color: var(--site-bg);
+}
+
+/* ===== Imagem de Banner / Fundo do Tema ===== */
+/* Aplica atrás da área do hero/banner via classe .banner-theme-bg */
+.banner-wrapper {
+  position: relative;
+  min-height: 120px; /* ou a altura desejada do banner */
+  width: 100%;
+  overflow: hidden;
+}
+
+.banner-theme-bg {
+  position: absolute;
+  inset: 0; /* equivale a top: 0; right: 0; bottom: 0; left: 0; */
+  width: 100%;
+  height: 100%;
+  background-image: var(--brand-banner-image, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  z-index: 0;
+}
+input::placeholder {
+  color: rgba(var(--brand-text-color-rgb), 0.4);
+}
+
+/* ============================================================ */
+/* Site público — cores base do tema (sobrescreve inline style do SSR) */
+/* ============================================================ */
+.site-public {
+  background-color: var(--site-bg) !important;
+  color: var(--site-text-primary) !important;
+}
+.site-public header {
+  background-color: var(--site-header-bg) !important;
+  color: var(--site-header-text) !important;
+}
+.site-public footer {
+  background-color: var(--site-footer-bg) !important;
+  color: var(--site-footer-text) !important;
+}
+
+/* ============================================================ */
+/* Override de cores hardcoded → variáveis do tema              */
+/* ============================================================ */
+/* Cards e seções com fundo semi-transparente */
+.site-public .bg-white\/\[0\.02\],
+.site-public .bg-white\/\[0\.03\],
+.site-public .bg-white\/\[0\.04\],
+.site-public .bg-white\/\[0\.05\] {
+  background-color: var(--site-card-bg) !important;
+}
+
+.site-public .bg-\[\#0f0f0f\],
+.site-public .bg-\[\#111\],
+.site-public .bg-\[\#111111\],
+.site-public .bg-\[\#161616\],
+.site-public .bg-\[\#181818\],
+.site-public .bg-\[\#1a1a1a\],
+.site-public .bg-\[\#1f1f1f\],
+.site-public .bg-\[\#222222\] {
+  background-color: var(--site-card-bg) !important;
+}
+
+/* Bordas de cards */
+.site-public .border-white\/\[0\.06\],
+.site-public .border-white\/\[0\.08\],
+.site-public .border-white\/5 {
+  border-color: var(--site-card-border) !important;
+}
+
+/* Texto branco → cor do texto do tema */
+/* Sem !important para que cores definidas inline nos componentes continuem valendo */
+.site-public .text-white\/30,
+.site-public .text-white\/35,
+.site-public .text-white\/40,
+.site-public .text-white\/45,
+.site-public .text-white\/50,
+.site-public .text-white\/55,
+.site-public .text-white\/60,
+.site-public .text-white\/70 {
+  color: var(--site-text-muted);
+}
+
+.site-public .text-white {
+  color: var(--site-text-primary);
+}
+
+/* Hover states também seguem a cor do tema */
+.site-public .hover\:text-white:hover,
+.site-public .hover\:text-white\/80:hover,
+.site-public .hover\:text-white\/90:hover {
+  color: var(--site-text-primary);
+}
+.site-public .hover\:text-white\/70:hover,
+.site-public .hover\:text-white\/60:hover,
+.site-public .hover\:text-white\/50:hover {
+  color: var(--site-text-muted);
+}
+
+/* Header text */
+.site-public header .text-white,
+.site-public header .text-white\/80,
+.site-public header .text-white\/90 {
+  color: var(--site-header-text);
+}
+
+/* Footer text */
+.site-public footer .text-white,
+.site-public footer .text-white\/80,
+.site-public footer .text-white\/90 {
+  color: var(--site-footer-text);
+}
+
+/* Card text */
+.site-public .card-convencional .text-white,
+.site-public .card-inverter .text-white,
+.site-public .service-card .text-white,
+.site-public .glass .text-white {
+  color: var(--site-card-text);
+}
+
+/* Placeholders */
+.site-public .placeholder-white\/20,
+.site-public .placeholder-white\/30,
+.site-public .placeholder\:text-white\/30::placeholder {
+  color: var(--site-text-muted) !important;
+  opacity: 0.6;
+}
+
+/* Inputs com fundo escuro (só site público) */
+.site-public input[type="text"],
+.site-public input[type="email"],
+.site-public input[type="password"],
+.site-public input[type="number"],
+.site-public input[type="tel"],
+.site-public textarea,
+.site-public select {
+  background-color: var(--site-card-bg) !important;
+  border-color: var(--site-card-border) !important;
+  color: var(--site-text-primary) !important;
+}
+
+/* ===== Classes Tailwind com cores hex hardcoded ===== */
+/* Vermelho da marca */
+.site-public .bg-\[\#E30613\] {
+  background-color: var(--brand-accent) !important;
+}
+.site-public .bg-\[\#E30613\]\/10 {
+  background-color: color-mix(in srgb, var(--brand-accent) 10%, transparent) !important;
+}
+.site-public .bg-\[\#E30613\]\/20 {
+  background-color: color-mix(in srgb, var(--brand-accent) 20%, transparent) !important;
+}
+.site-public .text-\[\#E30613\] {
+  color: var(--brand-accent);
+}
+.site-public .border-\[\#E30613\] {
+  border-color: var(--brand-accent) !important;
+}
+
+/* Dourado da marca */
+.site-public .bg-\[\#C9A84C\] {
+  background-color: var(--brand-primary) !important;
+}
+.site-public .bg-\[\#C9A84C\]\/5 {
+  background-color: color-mix(in srgb, var(--brand-primary) 5%, transparent) !important;
+}
+.site-public .bg-\[\#C9A84C\]\/10 {
+  background-color: color-mix(in srgb, var(--brand-primary) 10%, transparent) !important;
+}
+.site-public .bg-\[\#C9A84C\]\/20 {
+  background-color: color-mix(in srgb, var(--brand-primary) 20%, transparent) !important;
+}
+.site-public .text-\[\#C9A84C\] {
+  color: var(--brand-primary);
+}
+.site-public .border-\[\#C9A84C\] {
+  border-color: var(--brand-primary) !important;
+}
+.site-public .border-\[\#C9A84C\]\/20 {
+  border-color: color-mix(in srgb, var(--brand-primary) 20%, transparent) !important;
+}
+.site-public .border-\[\#C9A84C\]\/40 {
+  border-color: color-mix(in srgb, var(--brand-primary) 40%, transparent) !important;
+}
+
+/* Roxo (inverter) */
+.site-public .bg-\[\#8B5CF6\] {
+  background-color: var(--section-inverter-accent) !important;
+}
+.site-public .bg-\[\#8B5CF6\]\/10 {
+  background-color: color-mix(in srgb, var(--section-inverter-accent) 10%, transparent) !important;
+}
+.site-public .bg-\[\#8B5CF6\]\/20 {
+  background-color: color-mix(in srgb, var(--section-inverter-accent) 20%, transparent) !important;
+}
+.site-public .text-\[\#8B5CF6\] {
+  color: var(--section-inverter-accent);
+}
+.site-public .border-\[\#8B5CF6\] {
+  border-color: var(--section-inverter-accent) !important;
+}
+
+/* ============================================================ */
+/* Personalização de Marca Livre (variáveis aplicadas via JS)   */
+/* ============================================================ */
+:root {
+  --brand-primary: #C9A84C;
+  --brand-accent: #E30613;
+  --brand-text-color: white;
+  --brand-text-color-rgb: 255, 255, 255;
+
+  --site-bg: #141414;
+  --site-header-bg: #1a1a1a;
+  --site-header-text: #ffffff;
+  --site-footer-bg: #0d1f2d;
+  --site-footer-text: #ffffff;
+  --site-card-bg: rgba(34, 34, 34, 0.9);
+  --site-card-text: #ffffff;
+  --site-card-border: rgba(255,255,255,0.1);
+  --site-btn-bg: #E30613;
+  --site-btn-text: #ffffff;
+  --site-text-primary: #ffffff;
+  --site-text-muted: rgba(255,255,255,0.5);
+}
+
+/* ============================================================ */
+/* Proteção contra Cópia e Extração de Imagens                 */
+/* ============================================================ */
+img, picture, svg {
+  -webkit-user-drag: none;
+  -khtml-user-drag: none;
+  -moz-user-drag: none;
+  -o-user-drag: none;
+  user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+}
+
+
+

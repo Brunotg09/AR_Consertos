@@ -3,11 +3,16 @@
 import { useServiceWorkerUpdate } from '@/hooks/useServiceWorkerUpdate';
 import { useState, useEffect } from 'react';
 import { RefreshCw, X, Zap } from 'lucide-react';
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 export function UpdateBanner() {
   const { isUpdateAvailable, isUpdating, applyUpdate } = useServiceWorkerUpdate();
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
+  const { settings } = useSeasonalTheme();
+  const primary = settings?.primary_color || "#C9A84C";
+  const accent = settings?.accent_color || "#E30613";
+  const mutedColor = "rgba(var(--brand-text-color-rgb), 0.5)";
 
   useEffect(() => {
     if (isUpdateAvailable) {
@@ -37,6 +42,9 @@ export function UpdateBanner() {
 
   if (!visible) return null;
 
+  const gradientBg = `linear-gradient(135deg, ${primary} 0%, ${accent} 50%, #8B5CF6 100%)`;
+  const gradientBtn = `linear-gradient(135deg, ${primary} 0%, #e6c560 50%, ${primary} 100%)`;
+
   return (
     <div
       className={`fixed left-0 right-0 top-0 z-[200] p-3 sm:p-4 ${closing ? 'update-slide-up' : 'update-slide-down'}`}
@@ -53,7 +61,7 @@ export function UpdateBanner() {
           <div
             className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl sm:h-14 sm:w-14"
             style={{
-              background: 'linear-gradient(135deg, #C9A84C 0%, #E30613 50%, #8B5CF6 100%)',
+              background: gradientBg,
             }}
           >
             {isUpdating ? (
@@ -69,7 +77,7 @@ export function UpdateBanner() {
             <h3
               className="text-sm font-black tracking-tight text-white sm:text-base"
               style={{
-                background: 'linear-gradient(90deg, #C9A84C, #ffffff, #C9A84C)',
+                background: `linear-gradient(90deg, ${primary}, #ffffff, ${primary})`,
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
@@ -77,7 +85,7 @@ export function UpdateBanner() {
             >
               NOVA VERSÃO DISPONÍVEL!
             </h3>
-            <p className="mt-0.5 text-[10px] text-white/50 sm:text-xs">
+            <p className="mt-0.5 text-[10px] sm:text-xs" style={{ color: mutedColor }}>
               Atualize para ter a última versão do app
             </p>
           </div>
@@ -90,12 +98,12 @@ export function UpdateBanner() {
               style={{
                 background: isUpdating
                   ? 'linear-gradient(135deg, #666 0%, #888 50%, #666 100%)'
-                  : 'linear-gradient(135deg, #C9A84C 0%, #e6c560 50%, #C9A84C 100%)',
+                  : gradientBtn,
                 backgroundSize: '200% 100%',
                 animation: isUpdating ? 'none' : 'update-pulse 2s ease-in-out infinite',
                 boxShadow: isUpdating
                   ? '0 4px 15px rgba(100,100,100,0.3), inset 0 1px 0 rgba(255,255,255,0.1)'
-                  : '0 4px 15px rgba(201,168,76,0.4), inset 0 1px 0 rgba(255,255,255,0.3)',
+                  : `0 4px 15px rgba(${hexToRgb(primary)},0.4), inset 0 1px 0 rgba(255,255,255,0.3)`,
               }}
             >
               <RefreshCw className={`h-4 w-4 ${isUpdating ? 'animate-spin' : ''}`} />
@@ -117,4 +125,11 @@ export function UpdateBanner() {
       </div>
     </div>
   );
+}
+
+/* Converte #RRGGBB -> "r,g,b" para rgba() */
+function hexToRgb(hex: string) {
+  const h = hex.replace("#", "");
+  const bigint = parseInt(h, 16);
+  return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
 }

@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import {
   Select,
   SelectContent,
@@ -8,9 +10,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { supabase } from "@/lib/supabase";
+import { AdminGoalsPanel } from "@/components/admin/AdminGoalsPanel";
+import {
+  isFullyDelegated,
+  estaOcultoDoGeral,
+} from "@/lib/orders-filters";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { endOfDay, format, startOfDay, subDays, subMonths, subYears } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import dynamic from "next/dynamic";
+import NextDynamic from "next/dynamic";
 import {
   Calendar,
   DollarSign,
@@ -25,10 +40,11 @@ import {
   BarChart3,
   PieChart as PieChartIcon,
   Activity,
+  Target,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-const RelatoriosCharts = dynamic(
+const RelatoriosCharts = NextDynamic(
   () => import("@/components/RelatoriosCharts").then((mod) => mod.RelatoriosCharts),
   {
     ssr: false,
@@ -47,6 +63,7 @@ const RelatoriosCharts = dynamic(
 );
 
 type PeriodOption = "today" | "yesterday" | "week" | "month" | "quarter" | "year" | "custom";
+type RelTab = "analise" | "metas";
 
 interface RevenueData {
   date: string;
@@ -75,6 +92,7 @@ interface OrderItemData {
   payment_status: string;
   partner_id: string | null;
   service_order_id: string | null;
+  scheduled_date: string | null;
 }
 
 interface TopService {
@@ -104,6 +122,8 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export default function RelatoriosPage() {
+  const [tab, setTab] = useState<RelTab>("analise");
+  const [exportOpen, setExportOpen] = useState(false);
   const [period, setPeriod] = useState<PeriodOption>("month");
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
@@ -150,23 +170,24 @@ export default function RelatoriosPage() {
         start = startOfDay(subDays(now, 7));
         break;
       case "month":
-        start = startOfDay(subMonths(now, 1));
+        // Mês calendário: 1º dia do mês atual até hoje
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth(), 1));
         break;
       case "quarter":
-        start = startOfDay(subMonths(now, 3));
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth() - 3, 1));
         break;
       case "year":
-        start = startOfDay(subYears(now, 1));
+        start = startOfDay(new Date(now.getFullYear(), 0, 1));
         break;
       case "custom":
         if (customStartDate && customEndDate) {
           start = startOfDay(new Date(customStartDate));
           return { start, end: endOfDay(new Date(customEndDate)) };
         }
-        start = startOfDay(subMonths(now, 1));
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth(), 1));
         break;
       default:
-        start = startOfDay(subMonths(now, 1));
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth(), 1));
         break;
     }
 
@@ -186,7 +207,8 @@ export default function RelatoriosPage() {
           total,
           status,
           created_at,
-          cliente_id
+          cliente_id,
+          is_scheduled
         `
         )
         .gte("created_at", start.toISOString())
@@ -205,26 +227,66 @@ export default function RelatoriosPage() {
           quantity,
           payment_status,
           partner_id,
-          service_order_id
+          service_order_id,
+          scheduled_date
         `
         );
+
+      const { data: soAllData } = await supabase
+        .from("service_orders")
+        .select("id, order_id, order_item_id, partner_id, status");
 
       // Pedido totalmente delegado (todos os itens = serviços com parceiro) some da visão
       const itemsByOrder: Record<string, typeof itemsData> = {};
       (itemsData || []).forEach((item: OrderItemData) => {
         (itemsByOrder[item.order_id] ||= []).push(item);
       });
-      const isFullyDelegated = (orderId: string) => {
-        const items = itemsByOrder[orderId] || [];
-        if (items.length === 0) return false;
-        return items.every(
-          (item: OrderItemData) =>
-            item.item_type === "servico" && (!!item.partner_id || !!item.service_order_id)
-        );
-      };
+      const sosByOrder: Record<string, typeof soAllData> = {};
+      (soAllData || []).forEach((so) => {
+        (sosByOrder[so.order_id] ||= []).push(so);
+      });
 
-      const filteredOrders = (ordersData || []).filter((o: OrderData) => {
-        if (isFullyDelegated(o.id)) return false;
+      // Monta OrderWithItems completo para cada pedido
+      const ordersWithItems = (ordersData || []).map((o) => ({
+        id: o.id,
+        total: o.total,
+        status: o.status,
+        created_at: o.created_at,
+        cliente_id: o.cliente_id,
+        is_scheduled: o.is_scheduled,
+        items: (itemsByOrder[o.id] || []).map((i) => ({
+          id: i.id,
+          order_id: i.order_id,
+          item_type: i.item_type,
+          service_type: i.service_type,
+          item_name: i.item_name,
+          price: i.price,
+          quantity: i.quantity,
+          payment_status: i.payment_status,
+          partner_id: i.partner_id,
+          service_order_id: i.service_order_id,
+          scheduled_date: i.scheduled_date,
+        })),
+        service_orders: (sosByOrder[o.id] || []).map((so) => ({
+          id: so.id,
+          order_id: so.order_id,
+          order_item_id: so.order_item_id,
+          partner_id: so.partner_id,
+          status: so.status,
+        })),
+      }));
+
+      // Aplica filtros unificados: fully delegated + estaOcultoDoGeral
+      const hoje = new Date();
+      hoje.setHours(0, 0, 0, 0);
+
+      const filteredOrdersBase = ordersWithItems.filter((o) => {
+        if (isFullyDelegated(o)) return false;
+        if (estaOcultoDoGeral(o, hoje)) return false;
+        return true;
+      });
+
+      const filteredOrders = filteredOrdersBase.filter((o: OrderData) => {
         if (statusFilter !== "all" && o.status !== statusFilter) return false;
         if (statusFilter === "all" && o.status === "cancelado") return false;
         return true;
@@ -256,7 +318,6 @@ export default function RelatoriosPage() {
             total: 0,
           };
         }
-        dailyRevenue[dateKey].total += Number(order.total) || 0;
       });
 
       filteredItems.forEach((item: OrderItemData) => {
@@ -279,6 +340,8 @@ export default function RelatoriosPage() {
         } else {
           dailyRevenue[dateKey].produtos += amount;
         }
+        // Total do dia = soma dos itens PROPRIOS (bate com o card "Total Geral")
+        dailyRevenue[dateKey].total += amount;
       });
 
       const sortedRevenue = Object.values(dailyRevenue).sort((a, b) => {
@@ -323,7 +386,13 @@ export default function RelatoriosPage() {
       });
 
       const grandTotal = totalConvencional + totalInverter + totalProdutos;
-      setAvgTicket(filteredOrders.length > 0 ? grandTotal / filteredOrders.length : 0);
+      // Ticket medio: divide pela receita propria, nao por todos os pedidos
+      const ordersWithOwnRevenue = new Set(
+        filteredItems
+          .filter((item) => !item.partner_id && !item.service_order_id)
+          .map((item) => item.order_id)
+      ).size;
+      setAvgTicket(ordersWithOwnRevenue > 0 ? grandTotal / ordersWithOwnRevenue : 0);
 
       // Fetch completed service_orders for partner commission data
       const { data: soData } = await supabase
@@ -578,7 +647,111 @@ export default function RelatoriosPage() {
           <h1 className="font-montserrat text-2xl font-bold text-white">Relatórios</h1>
           <p className="mt-1 text-sm text-white/50">Análise avançada de faturamento e desempenho</p>
         </div>
+
+        <Dialog open={exportOpen} onOpenChange={setExportOpen}>
+          <DialogTrigger asChild>
+            <button className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/[0.06]">
+              <Download className="h-4 w-4" />
+              Exportar
+            </button>
+          </DialogTrigger>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Exportar dados</DialogTitle>
+              <DialogDescription>
+                Escolha o formato da exportação do período selecionado ({getPeriodLabel()}).
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid gap-3">
+              <button
+                onClick={() => {
+                  setExportOpen(false);
+                  exportJSON();
+                }}
+                disabled={exporting}
+                className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-left text-white transition-colors hover:bg-white/[0.04] disabled:opacity-50"
+              >
+                <FileJson className="h-5 w-5 shrink-0 text-blue-400" />
+                <div>
+                  <p className="font-medium">Backup Completo</p>
+                  <p className="text-xs text-white/50">Exportar todos os dados (JSON)</p>
+                </div>
+              </button>
+
+              <button
+                onClick={() => {
+                  setExportOpen(false);
+                  exportPDF();
+                }}
+                className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-left text-white transition-colors hover:bg-white/[0.04]"
+              >
+                <Download className="h-5 w-5 shrink-0 text-red-400" />
+                <div>
+                  <p className="font-medium">Relatório PDF</p>
+                  <p className="text-xs text-white/50">Faturamento detalhado</p>
+                </div>
+              </button>
+
+              <button
+                onClick={() => {
+                  setExportOpen(false);
+                  exportCSV();
+                }}
+                className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-left text-white transition-colors hover:bg-white/[0.04]"
+              >
+                <FileSpreadsheet className="h-5 w-5 shrink-0 text-green-400" />
+                <div>
+                  <p className="font-medium">Exportar CSV</p>
+                  <p className="text-xs text-white/50">Planilha para Excel</p>
+                </div>
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
+
+      {/* Abas */}
+      <div
+        role="tablist"
+        aria-label="Seções dos relatórios"
+        className="grid grid-cols-2 gap-1 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1 sm:max-w-md"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "analise"}
+          onClick={() => setTab("analise")}
+          className={`flex min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+            tab === "analise"
+              ? "bg-[#C9A84C] text-black"
+              : "text-white/60 hover:bg-white/[0.04] hover:text-white"
+          }`}
+        >
+          <BarChart3 className="h-4 w-4 shrink-0" />
+          <span className="truncate">Análise</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "metas"}
+          onClick={() => setTab("metas")}
+          className={`flex min-w-0 items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+            tab === "metas"
+              ? "bg-[#C9A84C] text-black"
+              : "text-white/60 hover:bg-white/[0.04] hover:text-white"
+          }`}
+        >
+          <Target className="h-4 w-4 shrink-0" />
+          <span className="truncate">Metas & Economia</span>
+        </button>
+      </div>
+
+      {tab === "metas" ? (
+        <AdminGoalsPanel />
+      ) : (
+        <>
+
 
       {/* Filters */}
       <div className="rounded-2xl border border-white/[0.06] bg-[#0f0f0f] p-4">
@@ -826,46 +999,11 @@ export default function RelatoriosPage() {
         </div>
       )}
 
-      {/* Export Section */}
-      <div className="rounded-2xl border border-white/[0.06] bg-[#0f0f0f] p-6">
-        <h2 className="mb-4 font-montserrat text-lg font-bold text-white">Exportar Dados</h2>
-
-        <div className="grid gap-4 grid-cols-1 lg:grid-cols-3">
-          <button
-            onClick={exportJSON}
-            disabled={exporting}
-            className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-white transition-colors hover:bg-white/[0.04]"
-          >
-            <FileJson className="h-5 w-5 text-blue-400" />
-            <div className="text-left">
-              <p className="font-medium">Backup Completo</p>
-              <p className="text-xs text-white/50">Exportar todos os dados (JSON)</p>
-            </div>
-          </button>
-
-          <button
-            onClick={exportPDF}
-            className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-white transition-colors hover:bg-white/[0.04]"
-          >
-            <Download className="h-5 w-5 text-red-400" />
-            <div className="text-left">
-              <p className="font-medium">Relatório PDF</p>
-              <p className="text-xs text-white/50">Faturamento detalhado</p>
-            </div>
-          </button>
-
-          <button
-            onClick={exportCSV}
-            className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 text-white transition-colors hover:bg-white/[0.04]"
-          >
-            <FileSpreadsheet className="h-5 w-5 text-green-400" />
-            <div className="text-left">
-              <p className="font-medium">Exportar CSV</p>
-              <p className="text-xs text-white/50">Planilha para Excel</p>
-            </div>
-          </button>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }
+
+
+

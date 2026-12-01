@@ -14,7 +14,7 @@ export default function ContatoPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="flex items-center gap-3">
-        <div className="h-1 w-8 rounded" style={{ backgroundColor: "#C9A84C" }} />
+        <div className="h-1 w-8 rounded" style={{ backgroundColor: "var(--brand-primary, #C9A84C)" }} />
         <h1 className="font-bebas text-3xl tracking-wide text-white sm:text-4xl">
           CONTATO
         </h1>
@@ -28,13 +28,13 @@ export default function ContatoPage() {
         <a
           href="tel:+5579999446596"
           className="flex items-start gap-4 rounded-xl border border-white/10 p-5 transition-all hover:border-ar-red/50"
-          style={{ backgroundColor: "#1a1a1a" }}
+          style={{ backgroundColor: "var(--site-card-bg, #1a1a1a)" }}
         >
           <div
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg"
-            style={{ backgroundColor: "#E3061320" }}
+            style={{ backgroundColor: "color-mix(in srgb, var(--site-icon-color, #E30613) 12%, transparent)" }}
           >
-            <Phone className="h-5 w-5" style={{ color: "#E30613" }} />
+            <Phone className="h-5 w-5" style={{ color: "var(--brand-accent, #E30613)" }} />
           </div>
           <div>
             <h3 className="font-montserrat text-sm font-bold text-white">Telefone / WhatsApp</h3>
@@ -53,13 +53,13 @@ export default function ContatoPage() {
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-start gap-4 rounded-xl border border-white/10 p-5 transition-all hover:border-ar-red/50"
-          style={{ backgroundColor: "#1a1a1a" }}
+          style={{ backgroundColor: "var(--site-card-bg, #1a1a1a)" }}
         >
           <div
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg"
-            style={{ backgroundColor: "#E3061320" }}
+            style={{ backgroundColor: "color-mix(in srgb, var(--site-icon-color, #E30613) 12%, transparent)" }}
           >
-            <Instagram className="h-5 w-5" style={{ color: "#E30613" }} />
+            <Instagram className="h-5 w-5" style={{ color: "var(--brand-accent, #E30613)" }} />
           </div>
           <div>
             <h3 className="font-montserrat text-sm font-bold text-white">Instagram</h3>
@@ -75,13 +75,13 @@ export default function ContatoPage() {
         {/* Endereço */}
         <div
           className="flex items-start gap-4 rounded-xl border border-white/10 p-5"
-          style={{ backgroundColor: "#1a1a1a" }}
+          style={{ backgroundColor: "var(--site-card-bg, #1a1a1a)" }}
         >
           <div
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg"
-            style={{ backgroundColor: "#C9A84C20" }}
+            style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 12%, transparent)" }}
           >
-            <MapPin className="h-5 w-5" style={{ color: "#C9A84C" }} />
+            <MapPin className="h-5 w-5" style={{ color: "var(--site-icon-color, #C9A84C)" }} />
           </div>
           <div>
             <h3 className="font-montserrat text-sm font-bold text-white">Endereço</h3>
@@ -97,13 +97,13 @@ export default function ContatoPage() {
         {/* Horário */}
         <div
           className="flex items-start gap-4 rounded-xl border border-white/10 p-5"
-          style={{ backgroundColor: "#1a1a1a" }}
+          style={{ backgroundColor: "var(--site-card-bg, #1a1a1a)" }}
         >
           <div
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg"
-            style={{ backgroundColor: "#C9A84C20" }}
+            style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 12%, transparent)" }}
           >
-            <Clock className="h-5 w-5" style={{ color: "#C9A84C" }} />
+            <Clock className="h-5 w-5" style={{ color: "var(--site-icon-color, #C9A84C)" }} />
           </div>
           <div>
             <h3 className="font-montserrat text-sm font-bold text-white">Horário de Atendimento</h3>
@@ -120,13 +120,13 @@ export default function ContatoPage() {
         <a
           href="mailto:contato@arconsertos.com.br"
           className="flex items-start gap-4 rounded-xl border border-white/10 p-5 transition-all hover:border-ar-red/50 sm:col-span-2"
-          style={{ backgroundColor: "#1a1a1a" }}
+          style={{ backgroundColor: "var(--site-card-bg, #1a1a1a)" }}
         >
           <div
             className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg"
-            style={{ backgroundColor: "#E3061320" }}
+            style={{ backgroundColor: "color-mix(in srgb, var(--site-icon-color, #E30613) 12%, transparent)" }}
           >
-            <Mail className="h-5 w-5" style={{ color: "#E30613" }} />
+            <Mail className="h-5 w-5" style={{ color: "var(--brand-accent, #E30613)" }} />
           </div>
           <div>
             <h3 className="font-montserrat text-sm font-bold text-white">E-mail</h3>
@@ -141,12 +141,12 @@ export default function ContatoPage() {
       </div>
 
       {/* CTA final */}
-      <div className="mt-10 rounded-xl border border-white/10 p-8 text-center" style={{ backgroundColor: "#1a1a1a" }}>
+      <div className="mt-10 rounded-xl border border-white/10 p-8 text-center" style={{ backgroundColor: "var(--site-card-bg, #1a1a1a)" }}>
         <div
           className="mx-auto flex h-14 w-14 items-center justify-center rounded-full"
-          style={{ backgroundColor: "#E3061320" }}
+          style={{ backgroundColor: "color-mix(in srgb, var(--site-icon-color, #E30613) 12%, transparent)" }}
         >
-          <Wrench className="h-7 w-7" style={{ color: "#E30613" }} />
+          <Wrench className="h-7 w-7" style={{ color: "var(--brand-accent, #E30613)" }} />
         </div>
         <h2 className="mt-4 font-bebas text-2xl text-white">
           PRECISA DE CONSERTO?
@@ -158,8 +158,11 @@ export default function ContatoPage() {
           href="https://wa.me/5579999446596"
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-5 inline-flex items-center gap-2 rounded-md px-8 py-3 text-sm font-bold text-white transition-opacity hover:opacity-90"
-          style={{ backgroundColor: "#E30613" }}
+          className="mt-5 inline-flex items-center gap-2 rounded-md px-8 py-3 text-sm font-bold transition-opacity hover:opacity-90"
+          style={{
+            backgroundColor: "var(--site-btn-bg, #E30613)",
+            color: "var(--site-btn-text, #ffffff)",
+          }}
         >
           <Phone className="h-4 w-4" />
           Falar no WhatsApp

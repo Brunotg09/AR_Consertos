@@ -1,6 +1,7 @@
 "use client";
 
 import { ServicePricingConfig, useCart } from "@/contexts/CartContext";
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 import { serviceUrl } from "@/lib/slugify";
 import { ArrowUpRight, Building2, CalendarCheck, ChevronLeft, ChevronRight, Image as ImageIcon } from "lucide-react";
 import Image from "next/image";
@@ -32,11 +33,27 @@ interface ServiceCardProps {
   isPriority?: boolean;
 }
 
+/* Converte #RRGGBB -> "r,g,b" para usar em rgba() */
+function hexToRgb(hex: string) {
+  const h = hex.replace("#", "");
+  const bigint = parseInt(h, 16);
+  return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
+}
+
 export function ServiceCard({ service, variant, partner, isPriority }: ServiceCardProps) {
   const type = variant || service.type;
   const isInverter = type === "inverter";
   const isPartner = partner || !!service.partner_id;
-  const accent = isPartner ? "#10B981" : isInverter ? "#8B5CF6" : "#E30613";
+  const { settings, activeTheme } = useSeasonalTheme();
+  const brandPrimary = settings?.primary_color || "#C9A84C";
+  /* Cor da seção (serviços x inverter) — controlada pelo admin */
+  const accent = isPartner
+    ? "#10B981"
+    : isInverter
+    ? "var(--section-inverter-accent, #8B5CF6)"
+    : "var(--section-services-accent, #E30613)";
+  const accentMix = (alpha: number) =>
+    `color-mix(in srgb, ${accent} ${alpha}%, transparent)`;
 
   // Optimize Supabase image URLs with transformation parameters
   const optimizeImageUrl = (url: string, width = 400, height = 300) => {
@@ -105,39 +122,31 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
       style={{
         background: isPartner
           ? "linear-gradient(135deg, rgba(16,185,129,0.35), rgba(16,185,129,0.05), transparent)"
-          : isInverter
-          ? "linear-gradient(135deg, rgba(139,92,246,0.35), rgba(139,92,246,0.05), transparent)"
-          : "linear-gradient(135deg, rgba(227,6,19,0.35), rgba(227,6,19,0.05), transparent)",
+          : `linear-gradient(135deg, ${accentMix(35)}, ${accentMix(5)}, transparent)`,
       }}
       onMouseEnter={(e) => {
         const el = e.currentTarget;
         el.style.transform = "scale(1.02) translateY(-4px)";
         el.style.background = isPartner
           ? "linear-gradient(135deg, rgba(16,185,129,0.55), rgba(16,185,129,0.15), transparent)"
-          : isInverter
-          ? "linear-gradient(135deg, rgba(139,92,246,0.55), rgba(139,92,246,0.15), transparent)"
-          : "linear-gradient(135deg, rgba(227,6,19,0.55), rgba(227,6,19,0.15), transparent)";
+          : `linear-gradient(135deg, ${accentMix(55)}, ${accentMix(15)}, transparent)`;
         el.style.boxShadow = isPartner
           ? "0 12px 40px rgba(0,0,0,0.35), 0 0 50px rgba(16,185,129,0.18)"
-          : isInverter
-          ? "0 12px 40px rgba(0,0,0,0.35), 0 0 50px rgba(139,92,246,0.18)"
-          : "0 12px 40px rgba(0,0,0,0.35), 0 0 50px rgba(227,6,19,0.18)";
+          : `0 12px 40px rgba(0,0,0,0.35), 0 0 50px ${accentMix(18)}`;
       }}
       onMouseLeave={(e) => {
         const el = e.currentTarget;
         el.style.transform = "scale(1) translateY(0)";
         el.style.background = isPartner
           ? "linear-gradient(135deg, rgba(16,185,129,0.35), rgba(16,185,129,0.05), transparent)"
-          : isInverter
-          ? "linear-gradient(135deg, rgba(139,92,246,0.35), rgba(139,92,246,0.05), transparent)"
-          : "linear-gradient(135deg, rgba(227,6,19,0.35), rgba(227,6,19,0.05), transparent)";
+          : `linear-gradient(135deg, ${accentMix(35)}, ${accentMix(5)}, transparent)`;
         el.style.boxShadow = "none";
       }}
     >
       <div
-        className="relative h-full overflow-hidden rounded-2xl"
+        className="relative h-full overflow-hidden rounded-2xl service-card transition-colors duration-300"
         style={{
-          background: "rgba(34, 34, 34, 0.9)",
+          background: "var(--site-card-bg, rgba(34, 34, 34, 0.9))",
           backdropFilter: "blur(16px) saturate(140%)",
           WebkitBackdropFilter: "blur(16px) saturate(140%)",
         }}
@@ -165,7 +174,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
                 />
                 {!imageLoaded && (
                   <div className="absolute inset-0 flex items-center justify-center" style={{ backgroundColor: "rgba(255,255,255,0.03)" }}>
-                    <ImageIcon className="h-12 w-12 animate-pulse" style={{ color: "#444" }} />
+                    <ImageIcon className="h-12 w-12 animate-pulse" style={{ color: "var(--site-text-muted, #444)" }} />
                   </div>
                 )}
               </div>
@@ -205,7 +214,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
                 className="h-1.5 rounded-full transition-all duration-300"
                 style={{
                   width: idx === currentImage ? "1.25rem" : "0.375rem",
-                  backgroundColor: idx === currentImage ? accent : "rgba(34, 34, 34, 0.9)",
+                  backgroundColor: idx === currentImage ? accent : "var(--site-card-border, rgba(34, 34, 34, 0.9))",
                 }}
               />
             ))}
@@ -219,13 +228,13 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
             style={{
               backgroundColor: "rgba(0,0,0,0.5)",
               backdropFilter: "blur(8px)",
-              border: `1px solid ${accent}30`,
+              border: `1px solid ${accentMix(30)}`,
             }}
           >
             <ServiceIcon
               iconName={service.icon_name}
               className="h-5 w-5"
-              style={{ color: accent }}
+              style={{ color: `var(--site-icon-color, ${accent})` }}
             />
           </div>
         </div>
@@ -236,16 +245,54 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           <Link href={seoUrl}>
             <span
               className="rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase text-white"
-              style={{ backgroundColor: `${accent}25`, color: accent, border: `1px solid ${accent}35` }}
+              style={{ backgroundColor: accentMix(25), color: accent, border: `1px solid ${accentMix(35)}` }}
             >
               {service.badge_garantia}
             </span>
           </Link>
+          {settings?.discount_badge_text && (
+            <span
+              className="rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase font-bold animate-pulse"
+              style={{
+                backgroundColor:
+                  activeTheme === "black_friday"
+                    ? "rgba(147, 51, 234, 0.25)"
+                    : activeTheme === "christmas"
+                    ? "rgba(153, 27, 27, 0.25)"
+                    : activeTheme === "custom"
+                    ? `rgba(${hexToRgb(brandPrimary)}, 0.25)`
+                    : "rgba(201, 168, 76, 0.2)",
+                color:
+                  activeTheme === "black_friday"
+                    ? "#c084fc"
+                    : activeTheme === "christmas"
+                    ? "#fca5a5"
+                    : activeTheme === "custom"
+                    ? brandPrimary
+                    : "#F0E68C",
+                border: `1px solid ${
+                  activeTheme === "black_friday"
+                    ? "#9333ea"
+                    : activeTheme === "christmas"
+                    ? "#991b1b"
+                    : activeTheme === "custom"
+                    ? brandPrimary
+                    : "#C9A84C"
+                }`,
+              }}
+            >
+              {settings.discount_badge_text}
+            </span>
+          )}
           {service.discount_percentage > 0 && (
             <Link href={seoUrl}>
               <span
                 className="rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase"
-                style={{ backgroundColor: "rgba(201, 168, 76, 0.15)", color: "#C9A84C", border: "1px solid rgba(201, 168, 76, 0.25)" }}
+                style={{
+                  backgroundColor: `rgba(${hexToRgb(brandPrimary)}, 0.15)`,
+                  color: brandPrimary,
+                  border: `1px solid rgba(${hexToRgb(brandPrimary)}, 0.25)`,
+                }}
               >
                 Até {service.discount_percentage}% OFF
               </span>
@@ -271,7 +318,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
         </Link>
 
         <Link href={seoUrl} className="block mt-2">
-          <p className="text-xs leading-relaxed line-clamp-2" style={{ color: "#a0a0a0" }}>
+          <p className="text-xs leading-relaxed line-clamp-2" style={{ color: "var(--site-text-muted, #a0a0a0)" }}>
             {service.description}
           </p>
         </Link>
@@ -288,10 +335,11 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
         <div className="mt-5 flex items-center gap-3">
           <Link
             href={seoUrl}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold text-white transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02]"
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02]"
             style={{
-              background: `linear-gradient(135deg, ${accent} 0%, ${accent}dd 100%)`,
-              boxShadow: `0 4px 14px ${accent}35, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12)`,
+              background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 82%, black) 100%)`,
+              color: "var(--site-btn-text, #ffffff)",
+              boxShadow: `0 4px 14px ${accentMix(35)}, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12)`,
             }}
           >
             Ver Detalhes
@@ -300,7 +348,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           <button
             onClick={handleSchedule}
             className="flex h-10 w-10 items-center justify-center rounded-xl border transition-all duration-300 hover:scale-105"
-            style={{ borderColor: `${accent}25`, backgroundColor: `${accent}08`, color: accent }}
+            style={{ borderColor: accentMix(25), backgroundColor: accentMix(8), color: accent }}
           >
             <CalendarCheck className="h-4 w-4" />
           </button>

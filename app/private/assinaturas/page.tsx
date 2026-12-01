@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -1181,3 +1183,6 @@ export default function AssinaturasPage() {
     </div>
   );
 }
+
+
+

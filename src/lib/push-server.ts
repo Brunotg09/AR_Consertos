@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { withCategoryMeta, type PushPayload } from "./push-templates";
 
 /**
  * Envia Web Push direto no server (service role) — para webhooks e RPCs
@@ -7,7 +8,7 @@ import { createClient } from "@supabase/supabase-js";
  */
 export async function sendPushToUsers(
   userIds: string[],
-  payload: { title: string; message: string; url?: string }
+  payload: Partial<PushPayload> & { title: string; message: string }
 ): Promise<number> {
   if (!userIds.length) return 0;
 
@@ -25,7 +26,7 @@ export async function sendPushToUsers(
 
     const { data: subs } = await admin
       .from("push_subscriptions")
-      .select("token")
+      .select("token, subscription")
       .in("user_id", userIds);
 
     if (!subs?.length) return 0;
@@ -37,16 +38,48 @@ export async function sendPushToUsers(
       privateKey
     );
 
-    const body = JSON.stringify({
+    // Enriquece com metadados de categoria
+    const enriched = withCategoryMeta({
       title: payload.title,
       message: payload.message,
-      url: payload.url || "/",
+      url: payload.url,
+      icon: payload.icon,
+      badge: payload.badge,
+      image: payload.image,
+      tag: payload.tag,
+      category: payload.category,
+      priority: payload.priority,
+      actions: payload.actions,
+      data: payload.data,
+    });
+
+    const body = JSON.stringify({
+      title: enriched.title,
+      message: enriched.message,
+      body: enriched.message,
+      url: enriched.url || "/",
+      icon: enriched.icon,
+      badge: enriched.badge,
+      image: enriched.image,
+      tag: enriched.tag,
+      category: enriched.category,
+      priority: enriched.priority,
+      actions: enriched.actions,
+      data: enriched.data,
     });
 
     const results = await Promise.allSettled(
-      subs.map((s) =>
-        webpush.sendNotification(JSON.parse(s.token), body).catch(() => null)
-      )
+      subs.map((s) => {
+        try {
+          const subObj =
+            s.subscription ||
+            (typeof s.token === "string" ? JSON.parse(s.token) : s.token);
+          if (!subObj) return Promise.resolve(null);
+          return webpush.sendNotification(subObj, body);
+        } catch {
+          return Promise.resolve(null);
+        }
+      })
     );
     return results.filter((r) => r.status === "fulfilled" && r.value).length;
   } catch {

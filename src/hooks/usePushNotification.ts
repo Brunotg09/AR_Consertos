@@ -34,7 +34,17 @@ export function usePushNotification() {
     }
     try {
       if ("serviceWorker" in navigator) {
-        const reg = await navigator.serviceWorker.register("/sw.js");
+        // SW dedicado para push (sem precache → ativa rápido)
+        const reg = await navigator.serviceWorker.register("/push-sw.js", {
+          scope: "/push-notifications",
+        });
+
+        // Aguarda ativação com timeout (best-effort)
+        await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
+
         const sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || undefined,

@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useState, useEffect, useCallback } from "react";
 import {
   Plus,
@@ -13,6 +15,8 @@ import {
   Phone,
   MapPin,
   AlertCircle,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
@@ -59,10 +63,13 @@ interface Profile {
   email: string | null;
 }
 
+const ITEMS_PER_PAGE = 25;
+
 export default function ClientesPage() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
@@ -125,12 +132,24 @@ export default function ClientesPage() {
     fetchSubCounts();
   }, [clientes]);
 
+  // Reinicia para a primeira página quando a busca mudar
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search]);
+
   const filteredClientes = clientes.filter(
     (c) =>
       c.nome.toLowerCase().includes(search.toLowerCase()) ||
       c.email?.toLowerCase().includes(search.toLowerCase()) ||
       c.telefone?.includes(search) ||
       c.cpf?.includes(search)
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredClientes.length / ITEMS_PER_PAGE));
+  const validCurrentPage = Math.min(Math.max(currentPage, 1), totalPages);
+  const paginatedClientes = filteredClientes.slice(
+    (validCurrentPage - 1) * ITEMS_PER_PAGE,
+    validCurrentPage * ITEMS_PER_PAGE
   );
 
   const resetForm = () => {
@@ -369,15 +388,22 @@ export default function ClientesPage() {
         </Button>
       </div>
 
-      {/* Search */}
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por nome, email, telefone ou CPF..."
-          className="rounded-xl border-white/10 bg-white/[0.02] pl-10 text-white placeholder:text-white/30"
-        />
+      {/* Search and Count */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative max-w-md w-full">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar por nome, email, telefone ou CPF..."
+            className="rounded-xl border-white/10 bg-white/[0.02] pl-10 text-white placeholder:text-white/30"
+          />
+        </div>
+        <div className="flex items-baseline gap-1.5 text-xs text-white/50">
+          <span>Total:</span>
+          <span className="font-semibold text-white">{filteredClientes.length}</span>
+          <span>{filteredClientes.length === 1 ? "cliente" : "clientes"}</span>
+        </div>
       </div>
 
       {/* Clients Table */}
@@ -408,7 +434,7 @@ export default function ClientesPage() {
                   </td>
                 </tr>
               ) : (
-                filteredClientes.map((cliente) => (
+                paginatedClientes.map((cliente) => (
                   <tr key={cliente.id} className="hover:bg-white/[0.02]">
                     <td className="p-4">
                       <div className="flex items-center gap-3">
@@ -498,6 +524,54 @@ export default function ClientesPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Controls */}
+        {!loading && filteredClientes.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-white/[0.06] px-4 py-3">
+            <p className="text-xs text-white/50">
+              Mostrando <span className="font-medium text-white">{((validCurrentPage - 1) * ITEMS_PER_PAGE) + 1}</span> a{" "}
+              <span className="font-medium text-white">{Math.min(validCurrentPage * ITEMS_PER_PAGE, filteredClientes.length)}</span> de{" "}
+              <span className="font-medium text-white">{filteredClientes.length}</span> clientes
+            </p>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCurrentPage((p) => Math.max(p - 1, 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                disabled={validCurrentPage <= 1}
+                className="h-8 border-white/10 bg-white/[0.02] text-xs text-white hover:bg-white/[0.06] disabled:opacity-30 disabled:pointer-events-none"
+              >
+                <ChevronLeft className="mr-1 h-3.5 w-3.5" />
+                Anterior
+              </Button>
+
+              <div className="flex items-center gap-1 px-2 text-xs text-white/70">
+                <span>Página</span>
+                <span className="font-semibold text-white">{validCurrentPage}</span>
+                <span>de</span>
+                <span className="font-semibold text-white">{totalPages}</span>
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCurrentPage((p) => Math.min(p + 1, totalPages));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                disabled={validCurrentPage >= totalPages}
+                className="h-8 border-white/10 bg-white/[0.02] text-xs text-white hover:bg-white/[0.06] disabled:opacity-30 disabled:pointer-events-none"
+              >
+                Próximo
+                <ChevronRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Create/Edit Dialog */}
@@ -796,3 +870,6 @@ export default function ClientesPage() {
     </div>
   );
 }
+
+
+

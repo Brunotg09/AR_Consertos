@@ -1,24 +1,26 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
+import ProductPaymentModal from "@/components/checkout/ProductPaymentModal";
 import { useFloatingWidget } from "@/components/FloatingWidget";
 import { ServiceIcon } from "@/components/ServiceIcon";
-import { CartProductItem, CartServiceItem, useCart, getServicePrice } from "@/contexts/CartContext";
+import { CartProductItem, CartServiceItem, getServicePrice, useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/lib/supabase";
 import { sendOrderEmail } from "@/lib/email";
-import ProductPaymentModal from "@/components/checkout/ProductPaymentModal";
+import { supabase } from "@/lib/supabase";
 import {
-  AlertTriangle,
-  ArrowRight,
-  Banknote,
-  Calendar,
-  Check,
-  CreditCard,
-  Loader2,
-  MapPin,
-  Package,
-  QrCode,
-  Wrench,
+    AlertTriangle,
+    ArrowRight,
+    Banknote,
+    Calendar,
+    Check,
+    CreditCard,
+    Loader2,
+    MapPin,
+    Package,
+    QrCode,
+    Wrench,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -556,7 +558,9 @@ export default function CheckoutPage() {
           subscription_id: subscriptionMap[svc.service.id] || null,
           order_id: null,
           total: serviceTotal,
-          payment_status: "pendente",
+          // CHECK de service_orders.payment_status aceita apenas
+          // pending/partial/paid/refunded ("pendente" estourava).
+          payment_status: "pending",
           amount_paid: 0,
         };
       });
@@ -589,8 +593,12 @@ export default function CheckoutPage() {
           status: "pending" as const,
           subscription_id: null,
           total: serviceTotal,
-          payment_status: "pago",
-          amount_paid: serviceTotal,
+          // NUNCA marcar como pago aqui: a confirmação vem do gateway
+          // (webhook/apply_so_payment). Além disso o CHECK de
+          // service_orders.payment_status só aceita inglês — "pago"
+          // estourava a constraint e o insert inteiro falhava.
+          payment_status: "pending",
+          amount_paid: 0,
           payment_method: paymentMethod,
         };
       });
@@ -656,7 +664,7 @@ export default function CheckoutPage() {
   }) => (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <MapPin className="h-4 w-4" style={{ color: "#C9A84C" }} />
+        <MapPin className="h-4 w-4" style={{ color: "var(--brand-primary, #C9A84C)" }} />
         <h2 className="font-montserrat text-sm font-bold text-white">{label}</h2>
       </div>
 
@@ -738,13 +746,13 @@ export default function CheckoutPage() {
   );
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-12 sm:px-8 lg:px-12">
+    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-8 lg:px-12">
       <h1 className="font-bebas text-3xl tracking-wide text-white sm:text-4xl">
         FINALIZAR PEDIDO
       </h1>
 
       {error && (
-        <div className="mt-6 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "#E3061340", backgroundColor: "#E3061310", color: "#ff6b6b" }}>
+        <div className="mt-6 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "color-mix(in srgb, var(--brand-accent, #E30613) 25%, transparent)", backgroundColor: "color-mix(in srgb, var(--brand-accent, #E30613) 6%, transparent)", color: "#ff6b6b" }}>
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {error}
         </div>
@@ -785,7 +793,7 @@ export default function CheckoutPage() {
                 R$ {getServicePrice(item as CartServiceItem).toFixed(2).replace(".", ",")}
               </span>
             ) : item.type === "product" ? (
-              <span className="font-oswald text-sm font-bold" style={{ color: "#E30613" }}>
+              <span className="font-oswald text-sm font-bold" style={{ color: "var(--brand-accent, #E30613)" }}>
                 R$ {(item.price * item.quantity).toFixed(2).replace(".", ",")}
               </span>
             ) : null}
@@ -824,7 +832,7 @@ export default function CheckoutPage() {
       {hasService && (
         <div className="mt-8 space-y-5">
           <div className="flex items-center gap-2">
-            <Wrench className="h-4 w-4" style={{ color: "#E30613" }} />
+            <Wrench className="h-4 w-4" style={{ color: "var(--brand-accent, #E30613)" }} />
             <h2 className="font-montserrat text-sm font-bold text-white">Informações do Serviço</h2>
           </div>
           <div>
@@ -899,7 +907,7 @@ export default function CheckoutPage() {
           })}
         </div>
         {paymentMethod === "pix" && !hasProduct && (
-          <div className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "rgba(201,168,76,0.2)", backgroundColor: "rgba(201,168,76,0.05)", color: "#C9A84C" }}>
+          <div className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "rgba(201,168,76,0.2)", backgroundColor: "rgba(201,168,76,0.05)", color: "var(--brand-primary, #C9A84C)" }}>
             Chave PIX: <strong>(79) 99944-6596</strong>
           </div>
         )}
@@ -930,3 +938,29 @@ export default function CheckoutPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

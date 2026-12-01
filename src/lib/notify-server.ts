@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { sendPushToUsers } from "./push-server";
+import { pushTemplates } from "./push-templates";
 
 /**
  * Resolve alvos e envia push para eventos do fluxo de parceiros.
@@ -8,7 +9,7 @@ import { sendPushToUsers } from "./push-server";
 export async function notifyPartnerEvent(
   event: "offer_accepted" | "service_completed" | "service_started" | "service_cancelled" | "payment_received",
   serviceOrderId: string,
-  extra?: { partnerName?: string; serviceName?: string }
+  extra?: { partnerName?: string; serviceName?: string; reason?: string; clientName?: string; amount?: number }
 ): Promise<void> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -27,16 +28,27 @@ export async function notifyPartnerEvent(
   if (!so) return;
 
   const label = extra?.serviceName || "serviço";
+  const orderRef = so.order_id ? String(so.order_id).slice(0, 6).toUpperCase() : undefined;
+
+  const getAdminIds = async (): Promise<string[]> => {
+    const { data: admins } = await admin
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", "admin");
+    return (admins || []).map((a) => a.user_id as string).filter(Boolean);
+  };
 
   if (event === "offer_accepted") {
-    // Notificar admins (user_private)
-    const { data: admins } = await admin.from("user_private").select("id");
-    const ids = (admins || []).map((a) => a.id).filter(Boolean);
-    await sendPushToUsers(ids, {
-      title: "Oferta aceita",
-      message: `${extra?.partnerName || "Um parceiro"} aceitou: ${label}`,
-      url: `/private/pedidos`,
-    });
+    // Notificar apenas admins reais (user_roles)
+    const adminIds = await getAdminIds();
+    await sendPushToUsers(
+      adminIds,
+      pushTemplates.offer_accepted({
+        partnerName: extra?.partnerName,
+        serviceName: label,
+        orderRef,
+      })
+    );
   }
 
   if (event === "service_completed" && so.order_id) {
@@ -47,16 +59,19 @@ export async function notifyPartnerEvent(
       .eq("id", so.order_id)
       .maybeSingle();
 
-    const { data: admins } = await admin.from("user_private").select("id");
+    const adminIds = await getAdminIds();
     const ids = [
       ...(order?.user_id ? [order.user_id] : []),
-      ...((admins || []).map((a) => a.id) as string[]),
+      ...adminIds,
     ];
-    await sendPushToUsers(ids, {
-      title: "Serviço concluído",
-      message: `Seu serviço foi concluído. Avalie no histórico.`,
-      url: "/historico",
-    });
+    await sendPushToUsers(
+      ids,
+      pushTemplates.service_completed({
+        partnerName: extra?.partnerName,
+        serviceName: label,
+        orderRef,
+      })
+    );
   }
 
   if (event === "service_started" && so.order_id) {
@@ -66,11 +81,33 @@ export async function notifyPartnerEvent(
       .eq("id", so.order_id)
       .maybeSingle();
     if (order?.user_id) {
-      await sendPushToUsers([order.user_id], {
-        title: "Serviço iniciado",
-        message: `O técnico está a caminho do seu endereço.`,
-        url: "/historico",
-      });
+      await sendPushToUsers(
+        [order.user_id],
+        pushTemplates.service_started({
+          partnerName: extra?.partnerName,
+          serviceName: label,
+          orderRef,
+        })
+      );
+    }
+  }
+
+  if (event === "service_cancelled" && so.order_id) {
+    const { data: order } = await admin
+      .from("orders")
+      .select("user_id")
+      .eq("id", so.order_id)
+      .maybeSingle();
+    if (order?.user_id) {
+      await sendPushToUsers(
+        [order.user_id],
+        pushTemplates.service_cancelled({
+          partnerName: extra?.partnerName,
+          serviceName: label,
+          reason: extra?.reason,
+          orderRef,
+        })
+      );
     }
   }
 
@@ -86,15 +123,183 @@ export async function notifyPartnerEvent(
         .maybeSingle();
       partnerUserId = p?.user_id || null;
     }
-    const { data: admins } = await admin.from("user_private").select("id");
+    const adminIds = await getAdminIds();
     const ids = [
       ...(partnerUserId ? [partnerUserId] : []),
-      ...((admins || []).map((a) => a.id) as string[]),
+      ...adminIds,
     ];
-    await sendPushToUsers(ids, {
-      title: "Pagamento recebido",
-      message: `Um pagamento foi confirmado${so.client_name ? ` — ${so.client_name}` : ""}.`,
-      url: "/parceiro/faturamento",
-    });
+    await sendPushToUsers(
+      ids,
+      pushTemplates.payment_received({
+        clientName: extra?.clientName || so.client_name,
+        amount: extra?.amount,
+        partnerName: extra?.partnerName,
+      })
+    );
   }
 }
+
+/**
+ * Regra A: Notificação de Mensagens do Chat
+ * Dispara apenas quando o destinatário NÃO estiver com o chat ativo/focado (active_chat_id != sessionId).
+ */
+export async function notifyChatMessage({
+  sessionId,
+  sender,
+  content,
+  adminId,
+}: {
+  sessionId: string;
+  sender: "admin" | "user";
+  content: string;
+  adminId?: string | null;
+}): Promise<void> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return;
+
+  const adminClient = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: session } = await adminClient
+    .from("chat_sessions")
+    .select("id, user_id, admin_id")
+    .eq("id", sessionId)
+    .maybeSingle();
+
+  if (!session) return;
+
+  let recipientIds: string[] = [];
+
+  if (sender === "admin") {
+    // Enviado por admin -> destino é o cliente
+    if (!session.user_id) return;
+    recipientIds = [session.user_id];
+  } else {
+    // Enviado pelo cliente -> destino é o admin responsável ou todos os administradores
+    if (session.admin_id) {
+      recipientIds = [session.admin_id];
+    } else {
+      const { data: admins } = await adminClient
+        .from("user_roles")
+        .select("user_id")
+        .eq("role", "admin");
+      recipientIds = (admins || []).map((a) => a.user_id as string).filter(Boolean);
+    }
+  }
+
+  if (recipientIds.length === 0) return;
+
+  // Filtrar apenas destinatários cujo active_chat_id NÃO seja esta sessão
+  const { data: profiles } = await adminClient
+    .from("profiles")
+    .select("id, active_chat_id")
+    .in("id", recipientIds);
+
+  const eligibleIds = (profiles || [])
+    .filter((p) => p.active_chat_id !== sessionId)
+    .map((p) => p.id);
+
+  if (eligibleIds.length === 0) return;
+
+  const snippet = content.length > 100 ? `${content.slice(0, 97)}...` : content;
+
+  await sendPushToUsers(
+    eligibleIds,
+    pushTemplates.chat_message({
+      senderName: sender === "admin" ? "AR Consertos" : undefined,
+      content: snippet,
+      fromAdmin: sender === "admin",
+      sessionId,
+    })
+  );
+}
+
+/**
+ * Regra B: Mudança de Status do Pedido
+ * Dispara notificação push para o cliente em alterações de status críticos.
+ */
+export async function notifyOrderStatusChange({
+  orderId,
+  userId,
+  newStatus,
+}: {
+  orderId: string | number;
+  userId: string;
+  newStatus: string;
+}): Promise<void> {
+  const criticalStatuses = [
+    "orcamento_enviado",
+    "em_andamento",
+    "em_manutencao",
+    "pronto",
+    "pronto_para_retirada",
+    "entregue",
+    "concluido",
+    "cancelado",
+  ];
+
+  if (!criticalStatuses.includes(newStatus)) return;
+
+  const statusDescriptions: Record<string, string> = {
+    orcamento_enviado: "Seu orçamento foi enviado! Acesse para aprovar.",
+    em_andamento: "O conserto do seu aparelho está em andamento.",
+    em_manutencao: "Seu equipamento entrou na bancada técnica.",
+    pronto: "Seu aparelho está pronto! Pode retirar na oficina.",
+    pronto_para_retirada: "Seu aparelho está pronto para retirada!",
+    entregue: "Aparelho entregue com sucesso.",
+    concluido: "Serviço finalizado com garantia de 90 dias.",
+    cancelado: "O status do seu pedido foi atualizado para cancelado.",
+  };
+
+  const body = statusDescriptions[newStatus] || `O status do seu pedido mudou para: ${newStatus}`;
+  const orderRef = String(orderId).slice(0, 6).toUpperCase();
+
+  await sendPushToUsers(
+    [userId],
+    pushTemplates.order_status({
+      orderRef,
+      status: newStatus,
+      description: body,
+    })
+  );
+}
+
+/**
+ * Regra C: Notificações do Painel Administrativo
+ * Espelha alertas internos gravados no painel para os celulares dos administradores.
+ */
+export async function notifyAdminInternalAlert({
+  title,
+  message,
+  url = "/private/dashboard",
+  severity = "info",
+}: {
+  title: string;
+  message: string;
+  url?: string;
+  severity?: "info" | "warn" | "error";
+}): Promise<void> {
+  const sbUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!sbUrl || !serviceKey) return;
+
+  const adminClient = createClient(sbUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: admins } = await adminClient
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "admin");
+
+  const adminIds = (admins || []).map((a) => a.user_id as string).filter(Boolean);
+  if (adminIds.length === 0) return;
+
+  await sendPushToUsers(
+    adminIds,
+    pushTemplates.admin_alert({ title, message, url, severity })
+  );
+}
+

@@ -5,6 +5,7 @@ import { useCart } from "@/contexts/CartContext";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { useFloatingWidget } from "@/components/FloatingWidget";
 import { categoryDisplayNames, toSlug } from "@/lib/slugify";
+import { serviceSchema } from "@/lib/seo-schemas";
 import {
   ArrowLeft,
   Award,
@@ -341,44 +342,45 @@ export default function ServicoDetailPage() {
     .replace(/^-+|-+$/g, "");
   const catDisplayName = categoryDisplayNames[catSlug] || service.category;
 
+  // JSON-LD Service Schema para Google Shopping/Vitrine e Busca Local
+  const serviceJsonLd = serviceSchema({
+    id: service.id,
+    name: service.name,
+    description: service.description || `${service.name} - Conserto especializado`,
+    category: service.category,
+    type: service.type === "inverter" ? "inverter" : "convencional",
+    price: effectivePrice || (service.price ? Number(service.price) : 0),
+    originalPrice: hasDiscount && service.price ? Number(service.price) : undefined,
+    discountPercentage: hasDiscount ? service.discount_percentage : undefined,
+    currency: "BRL",
+    availability: effectivePrice ? "available" : "unavailable",
+    duration: service.pricing_config?.intervals?.find((i: any) => i.value === selectedInterval)?.label,
+    areaServed: ["Itabaiana", "Aracaju", "Sergipe"],
+    providerName: "AR Consertos",
+    providerUrl: "https://ar-consertos.vercel.app",
+    providerPhone: "+55-79-99944-6596",
+    providerAddress: {
+      city: "Itabaiana",
+      region: "SE",
+      postalCode: "49500-000",
+      country: "BR",
+    },
+    providerGeo: { lat: -10.6842, lng: -37.4216 },
+    providerRating: 4.8,
+    providerReviewCount: 127,
+    warranty: "Garantia de 90 dias",
+    images: service.images || [],
+    tags: [service.type, service.category, service.badge_garantia || "Garantia 90 dias"],
+    url: `https://ar-consertos.vercel.app/servico/${catSlug}/${service.service_id || service.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`,
+  });
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       {/* JSON-LD Structured Data for SEO */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            "@context": "https://schema.org",
-            "@type": "Service",
-            name: service.name,
-            description: service.description || `${service.name} - Conserto especializado`,
-            category: service.category,
-            provider: {
-              "@type": "LocalBusiness",
-              name: "A.R Conserto",
-              address: {
-                "@type": "PostalAddress",
-                addressLocality: "Itabaiana",
-                addressRegion: "SE",
-                addressCountry: "BR",
-              },
-              telephone: "+55-79-99999-9999",
-            },
-            areaServed: {
-              "@type": "City",
-              name: "Itabaiana",
-            },
-            offers: effectivePrice
-              ? {
-                  "@type": "Offer",
-                  price: effectivePrice,
-                  priceCurrency: "BRL",
-                  availability: "https://schema.org/InStock",
-                }
-              : undefined,
-            image: service.images?.[0],
-            url: `https://ar-consertos.vercel.app/servico/${catSlug}/${service.service_id || service.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}`,
-          }),
+          __html: JSON.stringify(serviceJsonLd).replace(/</g, "\\u003c"),
         }}
       />
 

@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { ServiceCard } from "@/components/ServiceCard";
 import { useServices } from "@/hooks/useServices";
 import { buildSearchUrl } from "@/lib/searchUrl";
@@ -144,3 +146,29 @@ export default function BuscaPage() {
     </Suspense>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

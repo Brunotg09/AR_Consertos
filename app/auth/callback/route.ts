@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import {
+  PendingCookieStore,
+  redirectWithSupabaseCookies,
+} from "@/lib/auth-response";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -9,9 +13,20 @@ export async function GET(request: NextRequest) {
   const next = searchParams.get("next") || "/minha-conta";
 
   // Prevent open redirect: only allow relative paths
-  const safeNext = next.startsWith("/") && !next.includes("://") ? next : "/minha-conta";
+  const safeNext =
+    next.startsWith("/") &&
+    !next.startsWith("//") &&
+    !next.includes("\\") &&
+    !next.includes("://")
+      ? next
+      : "/minha-conta";
 
   let supabaseResponse = NextResponse.next({ request });
+
+  // A sessão do Supabase pode vir em vários chunks e em mais de uma
+  // chamada de `setAll`. Guardamos tudo aqui e reaplicamos — recriar a
+  // resposta descartava os cookies anteriores e o login não completava.
+  const pending = new PendingCookieStore();
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -22,19 +37,24 @@ export async function GET(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value)
-          );
-          supabaseResponse = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, {
-              httpOnly: true,
-              secure: true,
-              sameSite: "lax",
-              path: "/",
-              ...options,
-            })
-          );
+          try {
+            cookiesToSet.forEach(({ name, value }) =>
+              request.cookies.set(name, value)
+            );
+            pending.add(cookiesToSet);
+            supabaseResponse = NextResponse.next({ request });
+            pending.getAll().forEach(({ name, value, options }) =>
+              supabaseResponse.cookies.set(name, value, {
+                httpOnly: true,
+                secure: true,
+                sameSite: "lax",
+                path: "/",
+                ...(options as object | undefined),
+              })
+            );
+          } catch {
+            // This can be called from a Server Component.
+          }
         },
       },
     }
@@ -44,9 +64,15 @@ export async function GET(request: NextRequest) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${safeNext}`);
+      return redirectWithSupabaseCookies(
+        `${origin}${safeNext}`,
+        supabaseResponse
+      );
     }
-    return NextResponse.redirect(`${origin}/login?error=oauth_erro`);
+    return redirectWithSupabaseCookies(
+      `${origin}/login?error=oauth_erro`,
+      supabaseResponse
+    );
   }
 
   // Token hash verification (magic link, email OTP, recovery)
@@ -54,27 +80,34 @@ export async function GET(request: NextRequest) {
     if (type === "magiclink" || type === "email") {
       const { error } = await supabase.auth.verifyOtp({
         type: type as "magiclink" | "email",
-        token: tokenHash,
-        email: "",
+        token_hash: tokenHash,
       });
       if (!error) {
-        return NextResponse.redirect(`${origin}${safeNext}`);
+        return redirectWithSupabaseCookies(
+          `${origin}${safeNext}`,
+          supabaseResponse
+        );
       }
     }
 
     if (type === "recovery") {
       const { error } = await supabase.auth.verifyOtp({
         type: "recovery",
-        token: tokenHash,
-        email: "",
+        token_hash: tokenHash,
       });
       if (!error) {
-        return NextResponse.redirect(`${origin}${safeNext}`);
+        return redirectWithSupabaseCookies(
+          `${origin}${safeNext}`,
+          supabaseResponse
+        );
       }
     }
 
-    return NextResponse.redirect(`${origin}/login?error=token_invalido`);
+    return redirectWithSupabaseCookies(
+      `${origin}/login?error=token_invalido`,
+      supabaseResponse
+    );
   }
 
-  return NextResponse.redirect(`${origin}/login`);
+  return redirectWithSupabaseCookies(`${origin}/login`, supabaseResponse);
 }

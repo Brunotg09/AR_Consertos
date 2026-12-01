@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { ServiceCard } from "@/components/ServiceCard";
 import { useServices } from "@/hooks/useServices";
 import { Cpu, Loader2, Microscope, Zap } from "lucide-react";
@@ -47,26 +49,26 @@ export default function InverterPage() {
       {/* Hero inverter */}
       <section
         className="border-b border-white/5"
-        style={{ backgroundColor: "#161616" }}
+        style={{ backgroundColor: "var(--site-bg, #161616)" }}
       >
         <div className="mx-auto  max-w-full px-4 py-16 sm:px-8 lg:px-20">
           <div className="flex flex-col items-center text-center gap-3">
             <div
               className="flex h-16 w-16 items-center justify-center rounded-full"
-              style={{ backgroundColor: "#8B5CF620" }}
+              style={{ backgroundColor: "color-mix(in srgb, var(--section-inverter-accent, #8B5CF6) 12%, transparent)" }}
             >
-              <Cpu className="h-8 w-8" style={{ color: "#8B5CF6" }} />
+              <Cpu className="h-8 w-8" style={{ color: "var(--section-inverter-accent, #8B5CF6)" }} />
             </div>
             <div
               className="h-1 w-8 rounded"
-              style={{ backgroundColor: "#8B5CF6" }}
+              style={{ backgroundColor: "var(--section-inverter-accent, #8B5CF6)" }}
             />
             <h1 className="mt-4 font-bebas text-3xl tracking-wide text-white sm:text-5xl">
               ELETRÔNICA AVANÇADA INVERTER
             </h1>
             <p
               className="mt-3 max-w-2xl text-sm leading-relaxed"
-              style={{ color: "#888888" }}
+              style={{ color: "var(--site-text-muted, #888888)" }}
             >
               Reparo em nível de componente de placas controladoras de
               ar-condicionado inverter, inversores solares e fontes chaveadas.
@@ -77,21 +79,21 @@ export default function InverterPage() {
             <div className="mt-6 flex flex-wrap justify-center gap-4">
               <div
                 className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs"
-                style={{ color: "#8B5CF6" }}
+                style={{ color: "var(--section-inverter-accent, #8B5CF6)" }}
               >
                 <Zap className="h-4 w-4" />
                 <span>Alta Precisão</span>
               </div>
               <div
                 className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs"
-                style={{ color: "#8B5CF6" }}
+                style={{ color: "var(--section-inverter-accent, #8B5CF6)" }}
               >
                 <Microscope className="h-4 w-4" />
                 <span>Diagnóstico Avançado</span>
               </div>
               <div
                 className="flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-xs"
-                style={{ color: "#8B5CF6" }}
+                style={{ color: "var(--section-inverter-accent, #8B5CF6)" }}
               >
                 <Cpu className="h-4 w-4" />
                 <span>Reparo de Componentes</span>
@@ -116,3 +118,30 @@ export default function InverterPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, QrCode, CreditCard, Copy, CheckCircle2 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { resolvePaymentOutcome } from "@/lib/order-status";
+import { getOrCreateClientIntentId } from "@/lib/payment-intent";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +14,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 interface Props {
   open: boolean;
@@ -42,6 +46,17 @@ export default function PaymentDialog({
   const [qrBase64, setQrBase64] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [paid, setPaid] = useState(false);
+  const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const { settings } = useSeasonalTheme();
+  const primary = settings?.primary_color || "#C9A84C";
+  const textColor = "var(--site-text-primary)";
+  const mutedColor = "var(--site-text-muted)";
+  const cardBg = "var(--site-card-bg)";
+  const cardBorder = "var(--site-card-border)";
+  const btnBg = "var(--site-btn-bg)";
+  const btnText = settings?.button_text || "#ffffff";
 
   const parsedAmount = Number(amount.replace(",", "."));
   const isValidAmount =
@@ -52,13 +67,69 @@ export default function PaymentDialog({
     : isValidAmount;
 
   const reset = () => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
     setMethod("pix");
     setAmount(String(remainingAmount.toFixed(2)));
     setQrCode(null);
     setQrBase64(null);
     setCopied(false);
     setPaid(false);
+    setAwaitingConfirmation(false);
   };
+
+  /**
+   * Confirmação REAL do pagamento.
+   *
+   * Antes havia um `setTimeout(onPaid, 30000)` no PIX: o cliente era
+   * marcado como pago 30s depois de exibir o QR, sem pagar. Agora o
+   * status é lido do banco (quem grava é o webhook/apply_so_payment).
+   */
+  useEffect(() => {
+    if (!open || !awaitingConfirmation || paid) return;
+
+    let attempts = 0;
+    const maxAttempts = 60; // ~3 min
+
+    pollRef.current = setInterval(async () => {
+      attempts += 1;
+      try {
+        const { data } = await supabase
+          .from("service_orders")
+          .select("payment_status")
+          .eq("id", serviceOrderId)
+          .maybeSingle();
+
+        if (data?.payment_status === "paid") {
+          if (pollRef.current) clearInterval(pollRef.current);
+          pollRef.current = null;
+          setAwaitingConfirmation(false);
+          setPaid(true);
+          toast.success("Pagamento aprovado!");
+          onPaid?.();
+        } else if (attempts >= maxAttempts) {
+          if (pollRef.current) clearInterval(pollRef.current);
+          pollRef.current = null;
+          setAwaitingConfirmation(false);
+          toast.info(
+            "A confirmação está demorando. Acompanhe em Histórico."
+          );
+        }
+      } catch {
+        /* mantém o polling */
+      }
+    }, 3000);
+
+    return () => {
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, awaitingConfirmation, paid, serviceOrderId]);
 
   const handleOpenChange = (v: boolean) => {
     if (!v) reset();
@@ -83,6 +154,10 @@ export default function PaymentDialog({
           serviceOrderId,
           paymentMethod: method,
           amount: parsedAmount,
+          clientIntentId: getOrCreateClientIntentId(
+            "service_order",
+            serviceOrderId
+          ),
         }),
       });
       const data = await res.json();
@@ -95,16 +170,28 @@ export default function PaymentDialog({
         setQrCode(data.qrCode);
         setQrBase64(data.qrCodeBase64 || null);
         toast.info("Pague com PIX para concluir");
-        // Polling: webhook confirma; aqui apenas atualizamos após 30s
-        setTimeout(() => {
-          onPaid?.();
-        }, 30000);
+        // Nada de marcar como pago por timer: o polling confirma.
+        setAwaitingConfirmation(true);
         return;
       }
 
-      setPaid(true);
-      toast.success("Pagamento aprovado!");
-      onPaid?.();
+      // HTTP 2xx não é sinônimo de aprovado: o MP devolve 201 com
+      // status "pending"/"in_process" para análise de risco.
+      const outcome = resolvePaymentOutcome({
+        httpOk: res.ok,
+        status: data?.status,
+      });
+
+      if (outcome === "approved") {
+        setPaid(true);
+        toast.success("Pagamento aprovado!");
+        onPaid?.();
+      } else if (outcome === "pending") {
+        toast.info("Pagamento em análise. A confirmação chega em instantes.");
+        setAwaitingConfirmation(true);
+      } else {
+        toast.error(data?.error || "Pagamento recusado");
+      }
     } catch {
       toast.error("Erro de conexão");
     } finally {
@@ -146,17 +233,17 @@ export default function PaymentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="border-white/10 bg-[#0f0f0f] text-white sm:max-w-md">
+      <DialogContent className="border-white/10 bg-[#0f0f0f] text-white sm:max-w-md" style={{ backgroundColor: cardBg, color: textColor }}>
         <DialogHeader>
-          <DialogTitle className="font-bebas text-2xl tracking-wide">
+          <DialogTitle className="font-bebas text-2xl tracking-wide" style={{ color: textColor }}>
             Pagar Serviço
           </DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <p className="text-sm text-white/70">{serviceName}</p>
-            <p className="mt-1 font-oswald text-lg font-bold text-[#C9A84C]">
+          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3" style={{ borderColor: cardBorder, backgroundColor: cardBg }}>
+            <p className="text-sm text-white/70" style={{ color: mutedColor }}>{serviceName}</p>
+            <p className="mt-1 font-oswald text-lg font-bold" style={{ color: primary }}>
               Restante: R$ {remainingAmount.toFixed(2).replace(".", ",")}
             </p>
           </div>
@@ -164,7 +251,7 @@ export default function PaymentDialog({
           {paid ? (
             <div className="flex flex-col items-center gap-3 py-6">
               <CheckCircle2 className="h-12 w-12 text-[#22c55e]" />
-              <p className="text-sm text-white/70">Pagamento aprovado!</p>
+              <p className="text-sm text-white/70" style={{ color: textColor }}>Pagamento aprovado!</p>
             </div>
           ) : qrCode ? (
             <div className="flex flex-col items-center gap-3">
@@ -178,15 +265,16 @@ export default function PaymentDialog({
               <button
                 onClick={copyPix}
                 className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/70 hover:bg-white/[0.04]"
+                style={{ borderColor: cardBorder, color: mutedColor }}
               >
                 {copied ? (
                   <CheckCircle2 className="h-3.5 w-3.5 text-[#22c55e]" />
                 ) : (
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy className="h-3.5 w-3.5" style={{ color: textColor }} />
                 )}
                 {copied ? "Copiado!" : "Copiar código PIX"}
               </button>
-              <p className="text-[11px] text-white/40">
+              <p className="text-[11px] text-white/40" style={{ color: mutedColor }}>
                 Após pagar, o status atualiza automaticamente.
               </p>
             </div>
@@ -194,7 +282,7 @@ export default function PaymentDialog({
             <>
               {/* Método */}
               <div className="space-y-2">
-                <Label className="text-white/70">Forma de pagamento</Label>
+                <Label className="text-white/70" style={{ color: mutedColor }}>Forma de pagamento</Label>
                 <div className="grid gap-2">
                   {methods.map((m) => (
                     <button
@@ -208,16 +296,16 @@ export default function PaymentDialog({
                       }}
                       className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
                         method === m.value
-                          ? "border-[#C9A84C]/50 bg-[#C9A84C]/10"
+                          ? `border-[${primary}]/50 bg-[${primary}]/10`
                           : "border-white/10 bg-white/[0.02] hover:bg-white/[0.04]"
                       }`}
                     >
-                      <span style={{ color: method === m.value ? "#C9A84C" : "#888" }}>
+                      <span style={{ color: method === m.value ? primary : mutedColor }}>
                         {m.icon}
                       </span>
                       <div className="flex-1">
-                        <p className="text-sm font-medium text-white">{m.label}</p>
-                        <p className="text-[11px] text-white/40">{m.note}</p>
+                        <p className="text-sm font-medium text-white" style={{ color: textColor }}>{m.label}</p>
+                        <p className="text-[11px] text-white/40" style={{ color: mutedColor }}>{m.note}</p>
                       </div>
                     </button>
                   ))}
@@ -226,7 +314,7 @@ export default function PaymentDialog({
 
               {/* Valor */}
               <div className="space-y-2">
-                <Label className="text-white/70">
+                <Label className="text-white/70" style={{ color: mutedColor }}>
                   Valor {mustBeFull ? "(integral)" : "(parcial permitido)"}
                 </Label>
                 <Input
@@ -238,6 +326,7 @@ export default function PaymentDialog({
                   onChange={(e) => setAmount(e.target.value)}
                   disabled={mustBeFull}
                   className="border-white/10 bg-white/[0.03] text-white"
+                  style={{ color: textColor }}
                 />
               </div>
 
@@ -245,6 +334,11 @@ export default function PaymentDialog({
                 onClick={pay}
                 disabled={loading || !amountOk}
                 className="btn-premium-red w-full disabled:opacity-50"
+                style={{
+                  background: `linear-gradient(135deg, ${btnBg} 0%, ${btnBg}dd 100%)`,
+                  color: btnText,
+                  boxShadow: `0 4px 14px rgba(${hexToRgb(btnBg)},0.35), inset 0 1px 0 rgba(255,255,255,0.12)`,
+                }}
               >
                 {loading ? (
                   <span className="flex items-center justify-center gap-2">
@@ -261,4 +355,11 @@ export default function PaymentDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/* Converte #RRGGBB -> "r,g,b" para rgba() */
+function hexToRgb(hex: string) {
+  const h = hex.replace("#", "");
+  const bigint = parseInt(h, 16);
+  return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
 }

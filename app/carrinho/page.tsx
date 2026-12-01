@@ -1,20 +1,22 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useFloatingWidget } from "@/components/FloatingWidget";
 import { ServiceIcon } from "@/components/ServiceIcon";
 import { CartServiceItem, getServicePrice, useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/hooks/useAuth";
 import {
-  AlertTriangle,
-  ArrowRight,
-  Minus,
-  Package,
-  Plus,
-  RefreshCw,
-  ShoppingCart,
-  Trash2,
-  Wrench,
-  Zap,
+    AlertTriangle,
+    ArrowRight,
+    Minus,
+    Package,
+    Plus,
+    RefreshCw,
+    ShoppingCart,
+    Trash2,
+    Wrench,
+    Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -49,9 +51,9 @@ export default function CarrinhoPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8 ">
+    <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 ">
       <div className="flex items-center gap-3">
-        <ShoppingCart className="h-6 w-6" style={{ color: "#C9A84C" }} />
+        <ShoppingCart className="h-6 w-6" style={{ color: "var(--brand-primary, #C9A84C)" }} />
         <h1 className="font-bebas text-3xl tracking-wide text-white sm:text-4xl">
           CARRINHO
         </h1>
@@ -193,7 +195,7 @@ export default function CarrinhoPage() {
                       </span>
                       <span
                         className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider"
-                        style={{ backgroundColor: "#C9A84C20", color: "#C9A84C" }}
+                        style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 12%, transparent)", color: "var(--brand-primary, #C9A84C)" }}
                       >
                         Produto
                       </span>
@@ -215,7 +217,7 @@ export default function CarrinhoPage() {
                           <Plus className="h-3 w-3" />
                         </button>
                       </div>
-                      <span className="font-oswald text-sm font-bold" style={{ color: "#E30613" }}>
+                      <span className="font-oswald text-sm font-bold" style={{ color: "var(--brand-accent, #E30613)" }}>
                         R$ {(item.price * item.quantity).toFixed(2).replace(".", ",")}
                       </span>
                     </div>
@@ -242,7 +244,7 @@ export default function CarrinhoPage() {
               </span>
             </div>
             {!user && (
-              <div className="mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs" style={{ borderColor: "#E3061340", backgroundColor: "#E3061310", color: "#ff6b6b" }}>
+              <div className="mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-xs" style={{ borderColor: "color-mix(in srgb, var(--brand-accent, #E30613) 25%, transparent)", backgroundColor: "color-mix(in srgb, var(--brand-accent, #E30613) 6%, transparent)", color: "#ff6b6b" }}>
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>Você precisa estar logado para finalizar. Seu carrinho será mantido.</span>
               </div>
@@ -269,3 +271,29 @@ export default function CarrinhoPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

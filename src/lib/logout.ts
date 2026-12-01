@@ -2,20 +2,22 @@ import { supabase } from "@/lib/supabase";
 
 export async function fullLogout() {
   // 1. Clear two_fa_verified_at in database
+  // (RPC: o UPDATE direto em profiles é bloqueado pela trigger 2FA)
   try {
     const { data: { user } } = await supabase.auth.getUser();
     if (user) {
-      await supabase
-        .from("profiles")
-        .update({ two_fa_verified_at: null })
-        .eq("id", user.id);
+      await supabase.rpc("reset_my_2fa_verification");
     }
   } catch {
     // ignore
   }
 
-  // 2. Sign out from Supabase (clears auth tokens from cookies)
-  await supabase.auth.signOut({ scope: "local" });
+  // 2. Sign out from Supabase (revoga a sessão no servidor e limpa os tokens)
+  try {
+    await supabase.auth.signOut({ scope: "global" });
+  } catch {
+    await supabase.auth.signOut({ scope: "local" });
+  }
 
   // 3. Clear localStorage
   try {

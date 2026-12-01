@@ -1,6 +1,15 @@
 import { NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase-admin";
 import { createServerSupabase } from "@/lib/supabase-server";
+import { getEffectivePartnerPlan } from "@/lib/partner-plan";
+import {
+  createPaymentWithSplitFallback,
+  getAuthoritativeProductTotals,
+} from "@/lib/mercadopago-payment";
+import {
+  createClientIntentId,
+  shouldReuseIntent,
+} from "@/lib/payment-intent";
 
 /**
  * POST /api/mercadopago/pay
@@ -21,47 +30,85 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
     }
 
-    // Dados: service_role (ou fallback anon)
+    // Dados: SOMENTE service_role.
+    // Antes havia fallback para o client anon: as RPCs de crédito exigem
+    // service_role/admin, então a cobrança era criada no MP e a baixa
+    // local falhava em silêncio. Melhor falhar antes de cobrar.
     const admin = createAdminSupabase();
-    const db = admin ?? supabase;
+    if (!admin) {
+      console.error("[MP/pay] SUPABASE_SERVICE_ROLE_KEY ausente");
+      return NextResponse.json(
+        { error: "Serviço de pagamento indisponível no momento" },
+        { status: 503 }
+      );
+    }
+    const db = admin;
 
     const body = await req.json();
     const serviceOrderId: string | undefined = body?.serviceOrderId;
     const orderId: string | undefined = body?.orderId;
+    // Item de pedido específico (cobrança real sem OS — admin): number ou string numérica
+    const rawOrderItemId = body?.orderItemId;
+    const orderItemId: number | undefined =
+      rawOrderItemId === undefined || rawOrderItemId === null || rawOrderItemId === ""
+        ? undefined
+        : Number(rawOrderItemId);
     const paymentMethod: string = body?.paymentMethod;
     const amount: number = Number(body?.amount);
     const installments: number = Number(body?.installments || 1);
     const cardToken: string | undefined = body?.cardToken;
     const cardPaymentMethodId: string | undefined = body?.cardPaymentMethodId;
 
-    console.log("[MP/pay] request:", {
-      authUserId: user.id,
-      usingServiceRole: !!admin,
-      serviceOrderId,
-      orderId,
-      paymentMethod,
-      amount,
-      installments,
-      hasCardToken: !!cardToken,
-      cardPaymentMethodId,
-    });
+    // Intenção de cobrança enviada pelo cliente (persistida na aba).
+    // Clientes antigos, sem o campo, recebem uma nova — mantêm o
+    // comportamento anterior, sem idempotência entre tentativas.
+    const rawClientIntentId = body?.clientIntentId;
+    const clientIntentId =
+      typeof rawClientIntentId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        rawClientIntentId
+      )
+        ? rawClientIntentId
+        : createClientIntentId();
 
-    if ((!serviceOrderId && !orderId) || !amount || amount <= 0) {
+    // Dados de debug: apenas em desenvolvimento (LGPD — não logar dados pessoais em produção)
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[MP/pay] request:", {
+        authUserId: user.id,
+        usingServiceRole: !!admin,
+        serviceOrderId,
+        orderId,
+        orderItemId,
+        paymentMethod,
+        amount,
+        installments,
+        hasCardToken: !!cardToken,
+        cardPaymentMethodId,
+      });
+    }
+
+    if (orderItemId !== undefined && !Number.isInteger(orderItemId)) {
+      return NextResponse.json({ error: "Item inválido" }, { status: 400 });
+    }
+    const targetCount = [!!serviceOrderId, !!orderId, orderItemId !== undefined].filter(
+      Boolean
+    ).length;
+    if (targetCount === 0 || !amount || amount <= 0) {
       return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
     }
-    if (serviceOrderId && orderId) {
+    if (targetCount > 1) {
       return NextResponse.json(
-        { error: "Informe apenas um pedido ou serviço" },
+        { error: "Informe apenas um pedido, item ou serviço" },
         { status: 400 }
       );
     }
     if (!["pix", "debit_card", "credit_card"].includes(paymentMethod)) {
       return NextResponse.json({ error: "Método inválido" }, { status: 400 });
     }
-    // Cartão exige token (tokenização feita no front, dados do cartão nunca passam por aqui)
-    if (paymentMethod !== "pix" && !cardToken) {
+    // Cartão exige token + payment_method_id (tokenização feita no front, dados do cartão nunca passam por aqui)
+    if (paymentMethod !== "pix" && (!cardToken || !cardPaymentMethodId)) {
       return NextResponse.json(
-        { error: "Token do cartão ausente (cardToken)" },
+        { error: "cardToken e cardPaymentMethodId obrigatórios para cartão" },
         { status: 400 }
       );
     }
@@ -74,14 +121,123 @@ export async function POST(req: Request) {
       );
     }
 
+    // Rate limit básico por usuário (10 req/min) — evita abuso/enumeração
+    // Nota: em produção usar Upstash/Redis; aqui fallback em memória (não persiste entre instâncias)
+    const rateLimitKey = `mp_pay:${user.id}`;
+    const now = Date.now();
+    const windowMs = 60_000;
+    const maxReq = 10;
+    // @ts-expect-error - globalThis extension for in-memory rate limit (dev only)
+    if (!globalThis.__mpRateLimit) globalThis.__mpRateLimit = new Map<string, number[]>();
+    // @ts-expect-error - globalThis extension
+    const userRequests = globalThis.__mpRateLimit.get(rateLimitKey) ?? [];
+    const recent = userRequests.filter((t: number) => now - t < windowMs);
+    if (recent.length >= maxReq) {
+      return NextResponse.json({ error: "Muitas tentativas. Aguarde um minuto." }, { status: 429 });
+    }
+    recent.push(now);
+    // @ts-expect-error - globalThis extension
+    globalThis.__mpRateLimit.set(rateLimitKey, recent);
+
+    // notification_url fixa via env (produção/ngrok) — MP exige HTTPS válido
+    const notificationUrl = process.env.MP_WEBHOOK_URL
+      ?? new URL("/api/mercadopago/webhook", req.url).toString();
+
     const paymentPayload: Record<string, unknown> = {
       transaction_amount: amount,
       statement_descriptor: "A.R CONSERTOS",
-      notification_url: new URL("/api/mercadopago/webhook", req.url).toString(),
+      notification_url: notificationUrl,
     };
+
+    // DEBUG: log para diagnosticar notification_url
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[MP/pay] notification_url:", {
+        reqUrl: req.url,
+        notificationUrl: paymentPayload.notification_url,
+      });
+    }
+
     let externalRef: string;
 
-    if (orderId) {
+    if (orderItemId !== undefined) {
+      // ===== ITEM DE PEDIDO (cobrança real sem OS — admin) =====
+      const { data: item, error: itemError } = await db
+        .from("order_items")
+        .select("id, order_id, item_type, item_name, price, quantity, amount_paid, payment_status")
+        .eq("id", orderItemId)
+        .maybeSingle();
+
+      if (process.env.NODE_ENV !== "production") {
+        console.log("[MP/pay] order_item lookup:", {
+          orderItemId,
+          found: !!item,
+          error: itemError?.message || null,
+        });
+      }
+
+      if (!item) {
+        return NextResponse.json({ error: "Item não encontrado" }, { status: 404 });
+      }
+
+      // Autorização (fecha IDOR): somente admin pode cobrar um item diretamente.
+      // O cliente paga pelos fluxos próprios (pedido / OS / histórico).
+      const { data: isAdmin } = await supabase.rpc("is_admin");
+      if (isAdmin !== true) {
+        return NextResponse.json({ error: "Não autorizado" }, { status: 403 });
+      }
+
+      if (item.payment_status === "cancelado") {
+        return NextResponse.json({ error: "Item cancelado" }, { status: 400 });
+      }
+
+      const itemTotal = Number(item.price || 0) * Number(item.quantity || 1);
+      const itemRemaining =
+        Math.round((itemTotal - Number(item.amount_paid || 0)) * 100) / 100;
+
+      if (process.env.NODE_ENV !== "production") {
+        console.log("[MP/pay] order_item totals:", {
+          orderItemId,
+          itemTotal,
+          amountPaid: Number(item.amount_paid || 0),
+          itemRemaining,
+          amount,
+        });
+      }
+
+      if (itemRemaining <= 0) {
+        return NextResponse.json({ error: "Item já pago" }, { status: 400 });
+      }
+      if (amount > itemRemaining + 0.01) {
+        return NextResponse.json(
+          { error: "Valor maior que o restante do item" },
+          { status: 400 }
+        );
+      }
+      // Mesma regra do pedido de produto: pagamento de produto é integral.
+      if (item.item_type === "produto" && Math.abs(amount - itemRemaining) > 0.01) {
+        return NextResponse.json(
+          { error: "Produtos devem ser pagos no valor integral" },
+          { status: 400 }
+        );
+      }
+      // Cartão de crédito: integral (mesma regra do fluxo de OS)
+      if (paymentMethod === "credit_card" && amount < itemRemaining) {
+        return NextResponse.json(
+          { error: "Cartão de crédito exige o valor integral" },
+          { status: 400 }
+        );
+      }
+
+      paymentPayload.description = `A.R Consertos - ${String(item.item_name || "Item").slice(0, 120)}`;
+      paymentPayload.external_reference = `oi:${orderItemId}`;
+      paymentPayload.metadata = {
+        type: "order_item",
+        order_item_id: orderItemId,
+        order_id: item.order_id,
+      };
+      externalRef = `oi:${orderItemId}`;
+      // Sem split: item cobrado pelo admin (sem vínculo de comissão com parceiro).
+    } else if (orderId) {
       // ===== PEDIDO DE PRODUTO =====
       // Fonte de verdade do pagamento de produto é order_items.payment_status.
       // A tabela orders NÃO tem coluna payment_status (só mp_payment_id).
@@ -91,13 +247,15 @@ export async function POST(req: Request) {
         .eq("id", orderId)
         .maybeSingle();
 
-      console.log("[MP/pay] order lookup:", {
-        orderId,
-        authUserId: user.id,
-        found: !!order,
-        owner: order?.user_id ?? null,
-        error: orderError?.message || null,
-      });
+      if (process.env.NODE_ENV !== "production") {
+        console.log("[MP/pay] order lookup:", {
+          orderId,
+          authUserId: user.id,
+          found: !!order,
+          owner: order?.user_id ?? null,
+          error: orderError?.message || null,
+        });
+      }
 
       if (!order) {
         return NextResponse.json(
@@ -111,7 +269,7 @@ export async function POST(req: Request) {
 
       const { data: items, error: itemsError } = await db
         .from("order_items")
-        .select("item_id, quantity, payment_status")
+        .select("item_id, quantity, payment_status, amount_paid")
         .eq("order_id", orderId)
         .eq("item_type", "produto");
 
@@ -136,25 +294,24 @@ export async function POST(req: Request) {
       const priceById = new Map(
         (products || []).map((p) => [Number(p.id), Number(p.price || 0)])
       );
-      const realPrice = (it: { item_id?: string | number }) =>
-        priceById.get(Number(it.item_id)) ?? 0;
-
-      const productTotal = (items || []).reduce(
-        (sum, it) => sum + realPrice(it) * Number(it.quantity || 0),
-        0
-      );
-      const paidTotal = (items || [])
-        .filter((it) => it.payment_status === "pago")
-        .reduce((sum, it) => sum + realPrice(it) * Number(it.quantity || 0), 0);
-      const remaining = Math.round((productTotal - paidTotal) * 100) / 100;
-
-      console.log("[MP/pay] product totals:", {
-        orderId,
-        productTotal,
-        paidTotal,
+      // O pago vem de amount_paid, não de payment_status = 'pago':
+      // um item pago_parcial já tem parte quitada e não pode ser
+      // cobrado integralmente de novo (cobrança em duplicidade).
+      const {
+        total: productTotal,
+        paid: paidTotal,
         remaining,
-        itemsCount: items?.length ?? 0,
-      });
+      } = getAuthoritativeProductTotals(items || [], priceById);
+
+      if (process.env.NODE_ENV !== "production") {
+        console.log("[MP/pay] product totals:", {
+          orderId,
+          productTotal,
+          paidTotal,
+          remaining,
+          itemsCount: items?.length ?? 0,
+        });
+      }
 
       if (productTotal <= 0) {
         return NextResponse.json({ error: "Pedido sem produtos" }, { status: 400 });
@@ -192,11 +349,13 @@ export async function POST(req: Request) {
         .eq("id", serviceOrderId!)
         .maybeSingle();
 
-      console.log("[MP/pay] service lookup:", {
-        serviceOrderId,
-        found: !!so,
-        error: soError?.message || null,
-      });
+      if (process.env.NODE_ENV !== "production") {
+        console.log("[MP/pay] service lookup:", {
+          serviceOrderId,
+          found: !!so,
+          error: soError?.message || null,
+        });
+      }
 
       if (!so) {
         return NextResponse.json(
@@ -252,8 +411,31 @@ export async function POST(req: Request) {
         );
       }
 
-      const commissionPct = Number(so.commission_percentage || 0);
-      const applicationFee = Math.round(amount * (commissionPct / 100) * 100) / 100;
+      let commissionPct = Number(so.commission_percentage || 0);
+
+      // Se não há comissão pré-fixada (serviço próprio criado pelo parceiro):
+      // Aplica a comissão da plataforma conforme o plano do parceiro:
+      // - Plano Básico: 10.0%
+      // - Plano Premium / Cortesia: 4.49%
+      const partnerId = so.accepted_by || so.partner_id;
+      if (commissionPct <= 0 && partnerId) {
+        try {
+          const effective = await getEffectivePartnerPlan(db, partnerId);
+          commissionPct = effective.platformFeePct || 10.0;
+        } catch (e) {
+          console.warn("[MP/pay] erro ao buscar plano do parceiro, aplicando fallback 10%:", e);
+          commissionPct = 10.0;
+        }
+      }
+
+      // Validar comissão > 0 para split — evita application_fee = 0
+      if (commissionPct <= 0) {
+        commissionPct = 10.0; // fallback seguro para serviço
+      }
+
+      // Trabalhar em centavos para evitar imprecisão de float
+      const amountCents = Math.round(amount * 100);
+      const applicationFee = Math.round(amountCents * (commissionPct / 100)) / 100;
 
       paymentPayload.description = `A.R Consertos - OS ${serviceOrderId!.slice(0, 8)}`;
       paymentPayload.external_reference = serviceOrderId;
@@ -283,12 +465,54 @@ export async function POST(req: Request) {
         if (partner?.mp_account_id && applicationFee > 0) {
           paymentPayload.application_fee = applicationFee;
           // collector_id: conta que recebe o valor líquido (vendedor)
-          paymentPayload.collector_id = Number(partner.mp_account_id) || undefined;
-          if (!paymentPayload.collector_id) {
-            // fallback legado p/ quando mp_account_id não é numérico
-            paymentPayload.mp_account_id = partner.mp_account_id;
+          const collectorId = Number(partner.mp_account_id);
+          if (Number.isInteger(collectorId) && collectorId > 0) {
+            paymentPayload.collector_id = collectorId;
+          } else {
+            console.warn("[MP/pay] mp_account_id não é numérico válido:", partner.mp_account_id);
           }
         }
+      }
+
+      // ---- SPLIT: membros da equipe (exceto dono) ----
+      // Tenta adicionar split se houver membros com mp_account_id válido
+      // application_fee continua sendo a comissão; split distribui entre membros
+      let teamSplit: Array<{ receiver_id: string; amount: number }> | null = null;
+      try {
+        const { data: team } = await db
+          .from("service_team_members")
+          .select("partner_id, value, partner:partners!inner(mp_account_id)")
+          .eq("service_order_id", serviceOrderId)
+          .eq("role", "member");
+
+        if (team && team.length > 0) {
+          const membersWithMp = team
+            .map((m: any) => ({
+              mp_account_id: m.partner?.mp_account_id,
+              value: Number(m.value || 0),
+            }))
+            .filter((m) => m.mp_account_id && Number(m.mp_account_id) > 0 && m.value > 0);
+
+          if (membersWithMp.length > 0) {
+            const amountCents = Math.round(amount * 100);
+            teamSplit = membersWithMp.map((m) => ({
+              receiver_id: String(m.mp_account_id),
+              amount: Math.round(m.value * 100),
+            }));
+
+            // Validação: soma do split não pode passar do valor total - comissão
+            const splitSum = teamSplit.reduce((s, m) => s + m.amount, 0);
+            const maxSplitCents = amountCents - Math.round(applicationFee * 100);
+            if (splitSum <= maxSplitCents) {
+              paymentPayload.split = teamSplit;
+            } else {
+              console.warn("[MP/pay] Soma do split excede líquido disponível, split omitido");
+              teamSplit = null;
+            }
+          }
+        }
+      } catch (splitErr) {
+        console.warn("[MP/pay] Erro ao montar split da equipe:", splitErr);
       }
     }
 
@@ -315,41 +539,108 @@ export async function POST(req: Request) {
       paymentPayload.installments = installments;
     }
 
-    console.log("[MP/pay] calling Mercado Pago:", {
-      externalRef,
-      paymentMethod,
-      amount: paymentPayload.transaction_amount,
-      payerEmail: (paymentPayload.payer as Record<string, unknown>)?.email,
-    });
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[MP/pay] calling Mercado Pago:", {
+        externalRef,
+        paymentMethod,
+        amount: paymentPayload.transaction_amount,
+        payerEmail: (paymentPayload.payer as Record<string, unknown>)?.email,
+      });
+    }
 
-    const res = await fetch("https://api.mercadopago.com/v1/payments", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        "X-Idempotency-Key": `${externalRef}-${amount}`,
-      },
-      body: JSON.stringify(paymentPayload),
-    });
+    // ===== Intenção de pagamento (idempotência real) =====
+    const targetType =
+      orderItemId !== undefined ? "order_item" : orderId ? "order" : "service_order";
+    const targetId =
+      orderItemId !== undefined ? String(orderItemId) : orderId ?? serviceOrderId!;
 
-    const payment = await res.json();
+    const { data: intent, error: intentError } = await db.rpc(
+      "acquire_payment_intent",
+      {
+        p_client_intent_id: clientIntentId,
+        p_target_type: targetType,
+        p_target_id: targetId,
+        p_amount: amount,
+      }
+    );
 
-    console.log("[MP/pay] MP response:", {
-      httpStatus: res.status,
-      paymentId: payment?.id ?? null,
-      status: payment?.status ?? null,
-      message: payment?.message ?? null,
-    });
-
-    if (!res.ok || payment.status === "rejected") {
+    if (intentError || !intent) {
+      console.error("[MP/pay] acquire_payment_intent:", intentError);
       return NextResponse.json(
-        { error: payment?.message || "Pagamento recusado", detail: payment },
+        { error: "Não foi possível iniciar o pagamento" },
+        { status: 500 }
+      );
+    }
+
+    // Intenção já aprovada: NUNCA cobrar de novo (duplo clique, retry,
+    // recarregamento da página). Devolve a cobrança já existente.
+    if (shouldReuseIntent(intent)) {
+      return NextResponse.json({
+        ok: true,
+        paymentId: intent.mp_payment_id,
+        status: "approved",
+        reused: true,
+      });
+    }
+
+    const idempotencyKey = intent.mp_idempotency_key as string;
+
+    const createImpl = async (
+      payload: Record<string, unknown>,
+      key: string
+    ) => {
+      const r = await fetch("https://api.mercadopago.com/v1/payments", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+          "X-Idempotency-Key": key,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const parsed = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, body: parsed };
+    };
+
+    const result = await createPaymentWithSplitFallback({
+      payload: paymentPayload,
+      idempotencyKey,
+      createImpl,
+    });
+
+    const payment = result.payment;
+
+    if (process.env.NODE_ENV !== "production") {
+      console.log("[MP/pay] MP response:", {
+        httpStatus: result.status,
+        usedFallback: result.usedFallback,
+        paymentId: payment?.id ?? null,
+        status: payment?.status ?? null,
+      });
+    }
+
+    if (!result.ok || payment?.status === "rejected") {
+      // Recusado: a intenção ganha nova chave para a próxima tentativa.
+      await db.rpc("finish_payment_intent", {
+        p_intent_id: intent.id,
+        p_status: "rejected",
+        p_mp_payment_id: payment?.id ? String(payment.id) : null,
+        p_error: payment?.message ?? "Pagamento recusado",
+      });
+      return NextResponse.json(
+        { error: payment?.message || "Pagamento recusado" },
         { status: 400 }
       );
     }
 
-    // PIX: retorna QR Code; a confirmação chega via webhook
+    // PIX: retorna QR Code; a confirmação chega via webhook.
     if (paymentMethod === "pix" && payment.point_of_interaction?.transaction_data) {
+      await db.rpc("finish_payment_intent", {
+        p_intent_id: intent.id,
+        p_status: "processing",
+        p_mp_payment_id: String(payment.id),
+      });
       return NextResponse.json({
         ok: true,
         paymentId: payment.id,
@@ -359,44 +650,84 @@ export async function POST(req: Request) {
       });
     }
 
+    const creditErrors: string[] = [];
+
     // Débito/crédito aprovado: aplica direto (webhook também cobre)
     if (payment.status === "approved") {
-      if (orderId) {
-        // Só grava mp_payment_id (a orders não tem payment_status)
-        // + sincroniza payment_method com o método REALMENTE usado no modal
-        // (o cliente pode trocar de método dentro do modal — ex.: checkout em
-        // dinheiro mas pagou por cartão). O CHECK da coluna aceita apenas
-        // dinheiro/pix/cartao; debit_card vira cartao.
-        const syncedMethod =
-          paymentMethod === "pix" ? "pix" : "cartao";
+      if (orderItemId !== undefined) {
+        const itemMethod = paymentMethod === "pix" ? "pix" : "cartao";
+        const { error: creditErr } = await db.rpc("credit_order_item_payment", {
+          p_order_item_id: orderItemId,
+          p_amount: amount,
+          p_method: itemMethod,
+          p_mp_payment_id: String(payment.id),
+          p_note: "Mercado Pago",
+        });
+        if (creditErr) creditErrors.push(creditErr.message);
+      } else if (orderId) {
+        // Só grava mp_payment_id (a orders não tem payment_status).
+        const syncedMethod = paymentMethod === "pix" ? "pix" : "cartao";
         const { error: updErr } = await db
           .from("orders")
           .update({ mp_payment_id: String(payment.id), payment_method: syncedMethod })
           .eq("id", orderId);
-        // Itens de produto viram "pago" (idempotente: só os que ainda não estão)
-        const { error: itemErr } = await db
+        if (updErr) creditErrors.push(updErr.message);
+
+        const { data: prodItems } = await db
           .from("order_items")
-          .update({ payment_status: "pago", payment_method: syncedMethod })
+          .select("id, payment_status")
           .eq("order_id", orderId)
           .eq("item_type", "produto")
           .neq("payment_status", "pago");
-        console.log("[MP/pay] order marked paid:", {
-          orderUpdateError: updErr?.message || null,
-          itemUpdateError: itemErr?.message || null,
-        });
+
+        for (const it of prodItems || []) {
+          const { error } = await db.rpc("credit_order_item_payment", {
+            p_order_item_id: it.id,
+            p_amount: amount,
+            p_method: syncedMethod,
+            p_mp_payment_id: String(payment.id),
+            p_note: "Mercado Pago",
+          });
+          if (error) creditErrors.push(error.message);
+        }
       } else {
-        // RPCs via service_role (db) — a migration de segurança exige
-        // service_role/admin para apply_so_payment.
-        await db.rpc("apply_so_payment", {
+        const { error: applyErr } = await db.rpc("apply_so_payment", {
           p_service_order_id: serviceOrderId,
           p_amount: amount,
           p_payment_method: paymentMethod,
           p_mp_payment_id: String(payment.id),
         });
+        if (applyErr) creditErrors.push(applyErr.message);
+
+        // Notificação é best-effort: não entra como erro de crédito.
         await db.rpc("notify_payment_received", {
           p_service_order_id: serviceOrderId,
         });
       }
+    }
+
+    // A cobrança EXISTE no MP: a intenção fica aprovada mesmo se a baixa
+    // local falhou. Assim um retry NÃO cobra de novo — e o webhook
+    // concilia o crédito.
+    await db.rpc("finish_payment_intent", {
+      p_intent_id: intent.id,
+      p_status: payment.status === "approved" ? "approved" : "processing",
+      p_mp_payment_id: String(payment.id),
+      p_error: creditErrors.length ? creditErrors.join("; ") : null,
+    });
+
+    if (creditErrors.length) {
+      console.error("[MP/pay] cobrança criada mas crédito local falhou:", creditErrors);
+      return NextResponse.json(
+        {
+          ok: false,
+          paymentId: payment.id,
+          status: payment.status,
+          error:
+            "Pagamento registrado no Mercado Pago, mas a baixa local está pendente. A conciliação é automática.",
+        },
+        { status: 502 }
+      );
     }
 
     return NextResponse.json({

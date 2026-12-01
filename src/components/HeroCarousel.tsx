@@ -73,7 +73,15 @@ export const HeroCarousel = memo(function HeroCarousel() {
   const accent = currentBanner?.accent_color || "#E30613";
 
   return (
-    <section className="relative overflow-hidden">
+    <section
+      className="relative overflow-hidden"
+      style={{
+        backgroundImage: "var(--brand-banner-image, none)",
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+        backgroundRepeat: "no-repeat",
+      }}
+    >
       {/* Subtle radial glow behind carousel */}
       <div
         className="pointer-events-none absolute inset-0 opacity-30"
@@ -82,7 +90,7 @@ export const HeroCarousel = memo(function HeroCarousel() {
         }}
       />
 
-      <div className="relative mx-auto max-w-7xl px-3 py-8 sm:px-4 sm:py-8 lg:px-8 lg:py-8">
+      <div className="relative mx-auto max-w-7xl px-3 py-8 sm:px-4 sm:py-8 lg:px-8 lg:py-5">
         {/* 2.4:1 ratio container — removido h fixo, agora usa aspect-ratio */}
         <div className="relative w-full overflow-hidden rounded-2xl" style={{ aspectRatio: "2.4 / 1" }}>
           {banners.map((banner, index) => {
@@ -109,9 +117,9 @@ export const HeroCarousel = memo(function HeroCarousel() {
                   <div
                     className="absolute inset-0"
                     style={{
-                      background: "rgba(26, 26, 26, 0.6)",
-                      backdropFilter: "blur(20px) saturate(140%)",
-                      WebkitBackdropFilter: "blur(20px) saturate(140%)",
+                      background: "rgba(0, 0, 0, 0.35)",
+                      backdropFilter: "blur(2px) saturate(120%)",
+                      WebkitBackdropFilter: "blur(2px) saturate(120%)",
                     }}
                   />
                 )}
@@ -151,14 +159,17 @@ export const HeroCarousel = memo(function HeroCarousel() {
                       </div>
                     )}
                     {banner.title && (
-                      <h2 className="font-bebas text-2xl tracking-widest text-white sm:text-4xl lg:text-5xl drop-shadow-lg">
+                      <h2
+                        className="font-bebas text-2xl tracking-widest sm:text-4xl lg:text-5xl drop-shadow-lg"
+                        style={{ color: "#ffffff" }}
+                      >
                         {banner.title}
                       </h2>
                     )}
                     {banner.subtitle && (
                       <p
                         className="mt-2 max-w-md text-xs leading-relaxed sm:mt-3 sm:text-sm drop-shadow-md"
-                        style={{ color: "#d0d0d0" }}
+                        style={{ color: "rgba(255,255,255,0.82)" }}
                       >
                         {banner.subtitle}
                       </p>
@@ -211,7 +222,7 @@ export const HeroCarousel = memo(function HeroCarousel() {
                 className="h-1.5 rounded-full transition-all duration-500"
                 style={{
                   width: index === current ? "2.5rem" : "0.5rem",
-                  backgroundColor: index === current ? slideAccent : "#333333",
+                  backgroundColor: index === current ? slideAccent : "var(--site-card-border, #333333)",
                   boxShadow:
                     index === current ? `0 0 10px ${slideAccent}60` : "none",
                 }}

@@ -128,28 +128,34 @@ export default function VerificarEmailPage() {
     setLoading(true);
     setError("");
 
-    const { error: verifyError } = await supabase.auth.verifyOtp({
+    // Validação server-side autoritativa com atualização via service_role
+    try {
+      const res = await fetch("/api/auth/verify-2fa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, token: code }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        setLoading(false);
+        setError(data.error || "Código inválido ou expirado. Clique em Reenviar para receber um novo código.");
+        setOtp(["", "", "", "", "", ""]);
+        inputRefs.current[0]?.focus();
+        return;
+      }
+    } catch {
+      setLoading(false);
+      setError("Erro ao verificar código. Tente novamente.");
+      return;
+    }
+
+    // Sincroniza sessão local no navegador
+    await supabase.auth.verifyOtp({
       email,
       token: code,
       type: "email",
     });
-
-    if (verifyError) {
-      setLoading(false);
-      setError("Código inválido ou expirado. Clique em Reenviar para receber um novo código.");
-      setOtp(["", "", "", "", "", ""]);
-      inputRefs.current[0]?.focus();
-      return;
-    }
-
-    // Mark 2FA as completed in database
-    const { data: userData } = await supabase.auth.getUser();
-    if (userData.user) {
-      await supabase
-        .from("profiles")
-        .update({ two_fa_verified_at: new Date().toISOString() })
-        .eq("id", userData.user.id);
-    }
 
     setVerified(true);
     setLoading(false);

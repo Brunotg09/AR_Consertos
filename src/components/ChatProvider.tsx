@@ -11,13 +11,15 @@ const ChatWidget = dynamic(
 export function ChatProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  // Don't show chat widget on private admin pages
+  // Don't show chat widget on private admin pages OR partner pages
+  // Partner has its own chat system at /parceiro/chat
   const isPrivatePage = pathname?.startsWith("/private");
+  const isPartnerPage = pathname?.startsWith("/parceiro");
 
   return (
     <>
       {children}
-      {!isPrivatePage && <ChatWidget />}
+      {!isPrivatePage && !isPartnerPage && <ChatWidget />}
     </>
   );
 }

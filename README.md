@@ -12,7 +12,7 @@ Sistema completo para oficina de conserto de eletrodomesticos e eletronica inver
 - Historico de pedidos
 - Minha Conta (perfil)
  
-### Area Administrativa (`/adminta`)
+### Area Administrativa (`/private`)
 - Dashboard com metricas
 - Gestao de pedidos
 - Gestao de estoque
@@ -24,7 +24,7 @@ Sistema completo para oficina de conserto de eletrodomesticos e eletronica inver
 
 ## Stack
 
-- **Frontend:** Next.js 13, React, TypeScript, Tailwind CSS
+- **Frontend:** Next.js 14, React, TypeScript, Tailwind CSS
 - **Backend:** Supabase (PostgreSQL, Auth, Storage, Realtime)
 - **Deploy:** Vercel
 

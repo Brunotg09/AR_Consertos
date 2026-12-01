@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { supabase } from "@/lib/supabase";
 import { productUrl } from "@/lib/slugify";
 import { Filter, Loader2, ShoppingCart } from "lucide-react";
@@ -46,6 +48,96 @@ function conditionBadge(condition: string | null) {
 const blurDataUrl =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
+function ProductCard({ product, index }: { product: Product; index: number }) {
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  const rawImage = product.images?.[0] || null;
+  const discountPct = product.discount_percentage || 0;
+  const discountedPrice = discountPct > 0 ? product.price * (1 - discountPct / 100) : null;
+
+  return (
+    <Link
+      href={productUrl(product.id, product.name)}
+      className="group relative overflow-hidden rounded-2xl transition-all duration-300 hover:scale-[1.02] hover:-translate-y-1"
+      style={{
+        background: "rgba(34, 34, 34, 0.45)",
+        backdropFilter: "blur(16px) saturate(140%)",
+        border: "1px solid rgba(255,255,255,0.06)",
+        boxShadow: "0 4px 20px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.04)",
+      }}
+    >
+      <div className="relative h-[200px] w-full overflow-hidden bg-black/30">
+        {rawImage && !imgError ? (
+          <div className="relative h-full w-full overflow-hidden">
+            <Image
+              src={rawImage}
+              alt={product.name}
+              fill
+              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+              className={`h-full w-full object-cover transition-all duration-500 group-hover:scale-105 ${
+                imageLoaded ? "opacity-100" : "opacity-0"
+              }`}
+              priority={index < 4}
+              placeholder="blur"
+              blurDataURL={blurDataUrl}
+              onLoad={() => setImageLoaded(true)}
+              onError={() => setImgError(true)}
+            />
+            {!imageLoaded && (
+              <div className="skeleton absolute inset-0" />
+            )}
+          </div>
+        ) : (
+          <div
+            className="flex h-full w-full items-center justify-center"
+            style={{ backgroundColor: "rgba(255,255,255,0.03)" }}
+          >
+            <ShoppingCart className="h-10 w-10 text-white/20" />
+          </div>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+        {product.condition && (
+          <div className="absolute top-3 left-3 z-10">
+            {conditionBadge(product.condition)}
+          </div>
+        )}
+      </div>
+
+      <div className="p-4">
+        <span className="text-[10px] uppercase tracking-wider" style={{ color: "var(--brand-primary, #C9A84C)" }}>
+          {product.category || "Loja"}
+        </span>
+        <h3 className="mt-1 font-montserrat text-sm font-bold text-white line-clamp-2">
+          {product.name}
+        </h3>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          {discountedPrice ? (
+            <>
+              <span className="font-oswald text-sm line-through" style={{ color: "#666666" }}>
+                R$ {Number(product.price).toFixed(2).replace(".", ",")}
+              </span>
+              <span className="font-oswald text-lg font-bold" style={{ color: "var(--brand-accent, #E30613)" }}>
+                R$ {Number(discountedPrice).toFixed(2).replace(".", ",")}
+              </span>
+              <span className="rounded-full bg-[#E30613]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#E30613]">
+                -{discountPct}%
+              </span>
+            </>
+          ) : (
+            <span className="font-oswald text-lg font-bold" style={{ color: "var(--brand-accent, #E30613)" }}>
+              R$ {Number(product.price).toFixed(2).replace(".", ",")}
+            </span>
+          )}
+          <span className="text-[10px]" style={{ color: "#888888" }}>
+            {product.stock > 0 ? `${product.stock} em estoque` : "Indisponível"}
+          </span>
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 function ProdutosContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -66,7 +158,7 @@ function ProdutosContent() {
     const fetchProducts = async () => {
       const { data, error } = await supabase
         .from("products")
-        .select("*")
+        .select("id, name, description, price, discount_percentage, stock, category, condition, images, active")
         .eq("active", true)
         .order("id", { ascending: false });
       if (!error && data) setProducts(data as Product[]);
@@ -116,7 +208,7 @@ function ProdutosContent() {
   return (
     <div className="mx-auto max-w-full px-4 py-12 sm:px-8 lg:px-20">
       <div className="flex items-center gap-3">
-        <div className="h-1 w-8 rounded" style={{ backgroundColor: "#E30613" }} />
+        <div className="h-1 w-8 rounded" style={{ backgroundColor: "var(--brand-accent, #E30613)" }} />
         <h1 className="font-bebas text-3xl tracking-wide text-white sm:text-4xl">
           PRODUTOS
         </h1>
@@ -138,7 +230,7 @@ function ProdutosContent() {
               ? "text-white"
               : "border border-white/10 text-white/70 hover:bg-white/5"
           }`}
-          style={categoriaAtiva === "Todas" ? { backgroundColor: "#E30613" } : undefined}
+          style={categoriaAtiva === "Todas" ? { backgroundColor: "var(--brand-accent, #E30613)" } : undefined}
         >
           Todos
         </button>
@@ -151,7 +243,7 @@ function ProdutosContent() {
                 ? "text-white"
                 : "border border-white/10 text-white/70 hover:bg-white/5"
             }`}
-            style={categoriaAtiva === cat ? { backgroundColor: "#E30613" } : undefined}
+            style={categoriaAtiva === cat ? { backgroundColor: "var(--brand-accent, #E30613)" } : undefined}
           >
             {cat}
           </button>
@@ -169,80 +261,10 @@ function ProdutosContent() {
             @keyframes skeleton { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
           `}</style>
           <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {filtrados.map((product, index) => {
-            const image = product.images?.[0] ? optimizeImageUrl(product.images[0], 400, 300) : null;
-            const discountPct = product.discount_percentage || 0;
-            const discountedPrice = discountPct > 0 ? product.price * (1 - discountPct / 100) : null;
-            return (
-              <Link
-                key={product.id}
-                href={productUrl(product.id, product.name)}
-                className="group relative overflow-hidden rounded-2xl transition-all duration-300 hover:scale-[1.02] hover:-translate-y-1"
-                style={{
-                  background: "rgba(34, 34, 34, 0.45)",
-                  backdropFilter: "blur(16px) saturate(140%)",
-                  border: "1px solid rgba(255,255,255,0.06)",
-                  boxShadow: "0 4px 20px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.04)",
-                }}
-              >
-                <div className="relative h-[200px] w-full overflow-hidden">
-                  {image ? (
-                    <div className="relative h-full w-full overflow-hidden">
-                      <Image
-                        src={image}
-                        alt={product.name}
-                        fill
-                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        placeholder="blur"
-                        blurDataURL={blurDataUrl}
-                        priority={index < 4}
-                      />
-                      <div className="skeleton absolute inset-0" />
-                    </div>
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center" style={{ backgroundColor: "rgba(255,255,255,0.03)" }}>
-                      <ShoppingCart className="h-10 w-10" style={{ color: "#444" }} />
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                  {conditionBadge(product.condition)}
-                </div>
-
-                <div className="p-4">
-                  <span className="text-[10px] uppercase tracking-wider" style={{ color: "#C9A84C" }}>
-                    {product.category || "Loja"}
-                  </span>
-                  <h3 className="mt-1 font-montserrat text-sm font-bold text-white">
-                    {product.name}
-                  </h3>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    {discountedPrice ? (
-                      <>
-                        <span className="font-oswald text-sm line-through" style={{ color: "#666666" }}>
-                          R$ {Number(product.price).toFixed(2).replace(".", ",")}
-                        </span>
-                        <span className="font-oswald text-lg font-bold" style={{ color: "#E30613" }}>
-                          R$ {Number(discountedPrice).toFixed(2).replace(".", ",")}
-                        </span>
-                        <span className="rounded-full bg-[#E30613]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#E30613]">
-                          -{discountPct}%
-                        </span>
-                      </>
-                    ) : (
-                      <span className="font-oswald text-lg font-bold" style={{ color: "#E30613" }}>
-                        R$ {Number(product.price).toFixed(2).replace(".", ",")}
-                      </span>
-                    )}
-                    <span className="text-[10px]" style={{ color: "#888888" }}>
-                      {product.stock > 0 ? `${product.stock} em estoque` : "Indisponível"}
-                    </span>
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+            {filtrados.map((product, index) => (
+              <ProductCard key={product.id} product={product} index={index} />
+            ))}
+          </div>
         </>
       )}
     </div>
@@ -260,3 +282,17 @@ export default function ProdutosPage() {
     </Suspense>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+

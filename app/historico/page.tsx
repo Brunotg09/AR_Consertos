@@ -1,29 +1,31 @@
 "use client";
 
-import { useAuth } from "@/hooks/useAuth";
-import { generateOSPDF, generateSingleItemOSPDF, type PDFOrder, type PDFCliente } from "@/lib/generateOSPDF";
-import { supabase } from "@/lib/supabase";
 import { useFloatingWidget } from "@/components/FloatingWidget";
 import PaymentDialog from "@/components/PaymentDialog";
 import ProductPaymentModal from "@/components/checkout/ProductPaymentModal";
+import { useAuth } from "@/hooks/useAuth";
+import { generateOSPDF, generateSingleItemOSPDF, type PDFCliente, type PDFOrder } from "@/lib/generateOSPDF";
+import { supabase } from "@/lib/supabase";
 import {
-  AlertTriangle,
-  Banknote,
-  CheckCircle,
-  Clock,
-  CreditCard,
-  FileText,
-  Filter,
-  Loader2,
-  QrCode,
-  ShieldCheck,
-  ShieldOff,
-  ShoppingCart,
-  Wrench,
-  XCircle
+    AlertTriangle,
+    Banknote,
+    CheckCircle,
+    Clock,
+    CreditCard,
+    FileText,
+    Filter,
+    Loader2,
+    QrCode,
+    ShieldCheck,
+    ShieldOff,
+    ShoppingCart,
+    Star,
+    Wrench,
+    XCircle
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, Fragment } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 interface OrderItem {
   item_id: number;
@@ -46,6 +48,8 @@ interface OrderItem {
   item_rating?: number | null;
   item_review?: string | null;
   item_service_order_id?: string | null;
+  item_rating_token?: string | null;
+  item_rated_at?: string | null;
   item_remaining_amount?: number | null;
 }
 
@@ -158,6 +162,8 @@ export default function HistoricoPage() {
           payment_method,
           total,
           created_at,
+          notes,
+          updated_at,
           order_items (
             id,
             item_type,
@@ -175,7 +181,8 @@ export default function HistoricoPage() {
             warranty_expires_at,
             product_category,
             product_condition,
-            product_images
+            product_images,
+            service_order_id
           )
         `)
         .eq("user_id", user!.id)
@@ -184,6 +191,33 @@ export default function HistoricoPage() {
       if (ordersError || !ordersData) {
         setLoading(false);
         return;
+      }
+
+      // Fetch service_orders rating data for completed services
+      const serviceOrderIds = Array.from(
+        new Set(
+          (ordersData as any[])
+            .flatMap((o) => (o.order_items || []).map((oi: any) => oi.service_order_id))
+            .filter(Boolean)
+        )
+      );
+
+      let ratingMap = new Map<string, { rating_token: string | null; rated_at: string | null; rating: number | null; review: string | null }>();
+      if (serviceOrderIds.length > 0) {
+        const { data: soRating } = await supabase
+          .from("service_orders")
+          .select("id, rating_token, rated_at, rating, review")
+          .in("id", serviceOrderIds);
+        if (soRating) {
+          for (const r of soRating) {
+            ratingMap.set(r.id, {
+              rating_token: r.rating_token,
+              rated_at: r.rated_at,
+              rating: r.rating,
+              review: r.review,
+            });
+          }
+        }
       }
 
       // Transform to match RPC format
@@ -198,25 +232,33 @@ export default function HistoricoPage() {
           order_created_at: order.created_at,
           order_notes: order.notes || null,
           order_updated_at: order.updated_at || null,
-          items: (order.order_items || []).map((oi: any) => ({
-            item_id: oi.id,
-            item_type: oi.item_type,
-            item_name: oi.item_name,
-            item_service_type: oi.service_type,
-            item_quantity: oi.quantity,
-            item_price: oi.price ? Number(oi.price) : null,
-            item_status: oi.status || "pendente",
-            item_payment_status: oi.payment_status,
-            item_amount_paid: oi.amount_paid ? Number(oi.amount_paid) : null,
-            item_scheduled_date: oi.scheduled_date,
-            item_problem_description: oi.problem_description,
-            item_diagnosis: oi.diagnosis,
-            item_completed_at: oi.completed_at,
-            item_warranty_expires_at: oi.warranty_expires_at,
-            item_product_category: oi.product_category,
-            item_product_condition: oi.product_condition,
-            item_product_images: oi.product_images,
-          })),
+          items: (order.order_items || []).map((oi: any) => {
+            const ratingInfo = oi.service_order_id ? ratingMap.get(oi.service_order_id) : undefined;
+            return {
+              item_id: oi.id,
+              item_type: oi.item_type,
+              item_name: oi.item_name,
+              item_service_type: oi.service_type,
+              item_quantity: oi.quantity,
+              item_price: oi.price ? Number(oi.price) : null,
+              item_status: oi.status || "pendente",
+              item_payment_status: oi.payment_status,
+              item_amount_paid: oi.amount_paid ? Number(oi.amount_paid) : null,
+              item_scheduled_date: oi.scheduled_date,
+              item_problem_description: oi.problem_description,
+              item_diagnosis: oi.diagnosis,
+              item_completed_at: oi.completed_at,
+              item_warranty_expires_at: oi.warranty_expires_at,
+              item_product_category: oi.product_category,
+              item_product_condition: oi.product_condition,
+              item_product_images: oi.product_images,
+              item_service_order_id: oi.service_order_id || null,
+              item_rating_token: ratingInfo?.rating_token || null,
+              item_rated_at: ratingInfo?.rated_at || null,
+              item_rating: ratingInfo?.rating || null,
+              item_review: ratingInfo?.review || null,
+            };
+          }),
         };
       }
       setOrders(Object.values(grouped));
@@ -261,6 +303,7 @@ export default function HistoricoPage() {
         item_rating: row.item_rating,
         item_review: row.item_review,
         item_service_order_id: row.item_service_order_id,
+        item_rating_token: row.item_rating_token,
         item_remaining_amount: row.item_remaining_amount != null ? Number(row.item_remaining_amount) : null,
       });
     }
@@ -564,7 +607,7 @@ export default function HistoricoPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-20 text-center">
+      <div className="mx-auto max-w-7xl px-4 py-20 text-center">
         <Loader2 className="mx-auto h-8 w-8 animate-spin" style={{ color: "#E30613" }} />
         <p className="mt-4 text-sm" style={{ color: "#888888" }}>Carregando histórico...</p>
       </div>
@@ -928,6 +971,18 @@ export default function HistoricoPage() {
                                         <span className="ml-1 text-white/50">&ldquo;{item.item_review}&rdquo;</span>
                                       )}
                                     </p>
+                                  ) : item.item_rating_token ? (
+                                    <Link
+                                      href={`/avaliar/${item.item_rating_token}`}
+                                      className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10px] font-medium transition-all"
+                                      style={{
+                                        backgroundColor: "rgba(201,168,76,0.1)",
+                                        color: "#C9A84C",
+                                        border: "1px solid rgba(201,168,76,0.25)",
+                                      }}
+                                    >
+                                      ⭐ Avaliar Serviço
+                                    </Link>
                                   ) : (
                                     <button
                                       onClick={() => openRatingDialog(item)}

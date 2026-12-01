@@ -69,8 +69,9 @@ const COLORS = {
 export async function generateOSPDF(
   order: PDFOrder,
   cliente: PDFCliente,
-  empresaInfo: { nome: string; cnpj: string; endereco: string; telefone: string; email: string; site: string }
-) {
+  empresaInfo: { nome: string; cnpj: string; endereco: string; telefone: string; email: string; site: string },
+  opts?: { download?: boolean }
+): Promise<Uint8Array | void> {
   const [{ jsPDF: JsPDF }, autoTableModule] = await Promise.all([
     import("jspdf"),
     import("jspdf-autotable"),
@@ -464,6 +465,11 @@ export async function generateOSPDF(
       pageH - 6,
       { align: "right" }
     );
+  }
+
+  // Quando chamado pela API, devolve os bytes em vez de baixar no browser.
+  if (opts?.download === false) {
+    return new Uint8Array(doc.output("arraybuffer") as ArrayBuffer);
   }
 
   doc.save(`OS-${order.order_id.slice(0, 8).toUpperCase()}.pdf`);

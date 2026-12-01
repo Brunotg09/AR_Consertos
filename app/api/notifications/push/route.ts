@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase-server";
+import { withCategoryMeta, type PushPayload } from "@/lib/push-templates";
 
 /**
  * POST /api/notifications/push
- * Body: { title, message, userIds?: string[], url?: string }
+ * Body: { title, message, userIds?, url?, icon?, tag?, category?, priority?, actions?, data? }
  * Envia Web Push para os usuários informados.
- * Config: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
+ * Config: NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
  */
 export async function POST(req: Request) {
   try {
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
 
     const { data: subs } = await supabase
       .from("push_subscriptions")
-      .select("token")
+      .select("token, subscription")
       .in("user_id", targets);
 
     if (!subs?.length) {
@@ -41,16 +42,53 @@ export async function POST(req: Request) {
 
     let sent = 0;
     if (publicKey && privateKey) {
+      // Enriquece com metadados de categoria
+      const enriched = withCategoryMeta({
+        title,
+        message,
+        url,
+        icon: body?.icon,
+        badge: body?.badge,
+        image: body?.image,
+        tag: body?.tag,
+        category: body?.category,
+        priority: body?.priority,
+        actions: body?.actions,
+        data: body?.data,
+      });
+
       const webpush = await import("web-push").then((m) => m.default || m);
       webpush.setVapidDetails(subject, publicKey, privateKey);
 
-      const payload = JSON.stringify({ title, message, url });
-      await Promise.allSettled(
-        subs.map((s) =>
-          webpush.sendNotification(JSON.parse(s.token), payload).catch(() => null)
-        )
+      const payload = JSON.stringify({
+        title: enriched.title,
+        message: enriched.message,
+        body: enriched.message,
+        url: enriched.url || "/",
+        icon: enriched.icon,
+        badge: enriched.badge,
+        image: enriched.image,
+        tag: enriched.tag,
+        category: enriched.category,
+        priority: enriched.priority,
+        actions: enriched.actions,
+        data: enriched.data,
+      });
+
+      const results = await Promise.allSettled(
+        subs.map((s) => {
+          try {
+            const subObj =
+              s.subscription ||
+              (typeof s.token === "string" ? JSON.parse(s.token) : s.token);
+            if (!subObj) return Promise.resolve(null);
+            return webpush.sendNotification(subObj, payload);
+          } catch {
+            return Promise.resolve(null);
+          }
+        })
       );
-      sent = subs.length;
+      sent = results.filter((r) => r.status === "fulfilled" && r.value).length;
     }
 
     return NextResponse.json({ ok: true, sent, subscriptions: subs.length });

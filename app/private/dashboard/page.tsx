@@ -1,24 +1,38 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import Link from "next/link";
+export const dynamic = "force-dynamic";
+
 import {
-  ShoppingCart,
-  Clock,
-  DollarSign,
-  Users,
-  Package,
-  Settings,
-  TrendingUp,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { endOfDay, format, startOfDay, subDays, subYears } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import {
+  Activity,
   ArrowRight,
   Calendar,
-  Activity,
-  Wrench,
+  Clock,
+  DollarSign,
+  Package,
+  ShoppingCart,
+  TrendingUp,
+  Users
 } from "lucide-react";
-import dynamic from "next/dynamic";
-import { supabase, withTimeout } from "@/lib/supabase";
+import NextDynamic from "next/dynamic";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import {
+  isFullyDelegated,
+  estaOcultoDoGeral,
+  hasPartnerOffer,
+} from "@/lib/orders-filters";
 
-const DashboardCharts = dynamic(
+const DashboardCharts = NextDynamic(
   () => import("@/components/DashboardCharts").then((mod) => mod.DashboardCharts),
   {
     ssr: false,
@@ -35,15 +49,6 @@ const DashboardCharts = dynamic(
     ),
   }
 );
-import { format, subDays, subMonths, subYears, startOfDay, endOfDay } from "date-fns";
-import { ptBR } from "date-fns/locale";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 
 type PeriodOption = "today" | "yesterday" | "week" | "month" | "quarter" | "year";
 
@@ -111,16 +116,17 @@ export default function AdminDashboard() {
         start = startOfDay(subDays(now, 7));
         break;
       case "month":
-        start = startOfDay(subMonths(now, 1));
+        // Mês calendário: 1º dia do mês atual até hoje
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth(), 1));
         break;
       case "quarter":
-        start = startOfDay(subMonths(now, 3));
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth() - 3, 1));
         break;
       case "year":
-        start = startOfDay(subYears(now, 1));
+        start = startOfDay(new Date(now.getFullYear(), 0, 1));
         break;
       default:
-        start = startOfDay(subMonths(now, 1));
+        start = startOfDay(new Date(now.getFullYear(), now.getMonth(), 1));
         break;
     }
 
@@ -132,18 +138,23 @@ export default function AdminDashboard() {
     try {
       const { start, end } = getDateRange();
 
-      const [ordersResult, orderItemsResult, clientsResult] = await Promise.allSettled([
+      const [ordersResult, orderItemsResult, soResult, clientsResult] = await Promise.allSettled([
         withTimeout(() =>
           supabase
             .from("orders")
-            .select("id, created_at, total, status")
+            .select("id, created_at, total, status, is_scheduled")
             .gte("created_at", start.toISOString())
             .lte("created_at", end.toISOString()),
           8000,
           { data: [], error: null }
         ),
         withTimeout(() =>
-          supabase.from("order_items").select("item_type, service_type, item_name, price, quantity, order_id, partner_id, service_order_id"),
+          supabase.from("order_items").select("id, item_type, service_type, item_name, price, quantity, order_id, partner_id, service_order_id, scheduled_date"),
+          8000,
+          { data: [], error: null }
+        ),
+        withTimeout(() =>
+          supabase.from("service_orders").select("id, order_id, order_item_id, partner_id, status"),
           8000,
           { data: [], error: null }
         ),
@@ -156,53 +167,83 @@ export default function AdminDashboard() {
 
       const orders = ordersResult.status === "fulfilled" ? ordersResult.value.data || [] : [];
       const orderItems = orderItemsResult.status === "fulfilled" ? orderItemsResult.value.data || [] : [];
+      const serviceOrders = soResult.status === "fulfilled" ? soResult.value.data || [] : [];
       const clientsCount = clientsResult.status === "fulfilled" ? clientsResult.value.count : 0;
 
-      // Pedido totalmente delegado (todos os itens = serviços com parceiro) some da visão do admin
+      // Monta OrderWithItems completo para cada pedido
       const itemsByOrder: Record<string, typeof orderItems> = {};
-      orderItems.forEach((item: (typeof orderItems)[number]) => {
+      orderItems.forEach((item) => {
         (itemsByOrder[item.order_id] ||= []).push(item);
       });
-      const isFullyDelegated = (orderId: string) => {
-        const items = itemsByOrder[orderId] || [];
-        if (items.length === 0) return false;
-        return items.every(
-          (item: (typeof orderItems)[number]) =>
-            item.item_type === "servico" && (!!item.partner_id || !!item.service_order_id)
-        );
-      };
-      const visibleOrders = orders.filter((o: { id: string }) => !isFullyDelegated(o.id));
+      const sosByOrder: Record<string, typeof serviceOrders> = {};
+      serviceOrders.forEach((so) => {
+        (sosByOrder[so.order_id] ||= []).push(so);
+      });
 
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const ordersWithItems = orders.map((o) => ({
+        ...o,
+        items: (itemsByOrder[o.id] || []).map((i) => ({
+          id: i.id,
+          order_id: i.order_id,
+          item_type: i.item_type,
+          service_type: i.service_type,
+          item_name: i.item_name,
+          partner_id: i.partner_id,
+          service_order_id: i.service_order_id,
+          scheduled_date: i.scheduled_date,
+          price: i.price,
+          quantity: i.quantity,
+        })),
+        service_orders: (sosByOrder[o.id] || []).map((so) => ({
+          id: so.id,
+          order_id: so.order_id,
+          order_item_id: so.order_item_id,
+          partner_id: so.partner_id,
+          status: so.status,
+        })),
+      }));
+
+      // Aplica filtros unificados: fully delegated + estaOcultoDoGeral
+      const hoje = new Date();
+      hoje.setHours(0, 0, 0, 0);
+
+      const visibleOrders = ordersWithItems.filter((o) => {
+        if (isFullyDelegated(o)) return false;
+        if (estaOcultoDoGeral(o, hoje)) return false;
+        return true;
+      });
+
+      // Pedido tem oferta de parceiro ativa (algum item com service_order_id)
+      // Usa hasPartnerOffer importada de @/lib/orders-filters
 
       const pedidosHoje = visibleOrders.filter(
-        (o: { created_at: string }) => new Date(o.created_at) >= today
+        (o) => new Date(o.created_at) >= hoje
       ).length;
 
       const pedidosPendentes = visibleOrders.filter(
-        (o: { status: string }) => o.status === "pendente" || o.status === "orcamento_enviado" || o.status === "em_andamento"
+        (o) => !hasPartnerOffer(o.id) &&
+          (o.status === "pendente" || o.status === "orcamento_enviado" || o.status === "em_andamento")
       ).length;
 
       // Soma dos itens SEM parceiro por pedido (receita própria do admin)
       const ownItemByOrder: Record<string, number> = {};
-      orderItems.forEach((item: { order_id: string; price: number; quantity: number; partner_id: string | null; service_order_id: string | null }) => {
+      orderItems.forEach((item) => {
         if (item.partner_id || item.service_order_id) return;
         ownItemByOrder[item.order_id] = (ownItemByOrder[item.order_id] || 0) + Number(item.price || 0) * (item.quantity || 1);
       });
 
       // Receita própria: soma dos itens SEM parceiro, agrupada por status do pedido
       const receitaRecebida = visibleOrders
-        .filter((o: { status: string }) => o.status === "concluido")
-        .reduce((sum: number, o: { id: string }) => sum + (ownItemByOrder[o.id] || 0), 0);
+        .filter((o) => o.status === "concluido")
+        .reduce((sum, o) => sum + (ownItemByOrder[o.id] || 0), 0);
 
       const receitaPendente = visibleOrders
-        .filter((o: { status: string }) => o.status === "pendente" || o.status === "orcamento_enviado" || o.status === "em_andamento")
-        .reduce((sum: number, o: { id: string }) => sum + (ownItemByOrder[o.id] || 0), 0);
+        .filter((o) => o.status === "pendente" || o.status === "orcamento_enviado" || o.status === "em_andamento")
+        .reduce((sum, o) => sum + (ownItemByOrder[o.id] || 0), 0);
 
       const receitaTotal = visibleOrders
-        .filter((o: { status: string }) => o.status !== "cancelado")
-        .reduce((sum: number, o: { id: string }) => sum + (ownItemByOrder[o.id] || 0), 0);
+        .filter((o) => o.status !== "cancelado")
+        .reduce((sum, o) => sum + (ownItemByOrder[o.id] || 0), 0);
 
       let receitaConvencional = 0;
       let receitaInverter = 0;
@@ -306,12 +347,15 @@ export default function AdminDashboard() {
         }))
       );
 
-      const sorted = [...orders]
+      const sorted = [...ordersWithItems]
         .sort((a: { created_at: string }, b: { created_at: string }) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
         .slice(0, 5)
-        .map((o: { id: string; created_at: string; total: number; status: string }) => ({
-          ...o,
-          isPartner: isFullyDelegated(o.id),
+        .map((o) => ({
+          id: o.id,
+          created_at: o.created_at,
+          total: o.total,
+          status: o.status,
+          isPartner: isFullyDelegated(o),
         }));
       setRecentOrders(sorted);
     } catch (error) {
@@ -381,10 +425,10 @@ export default function AdminDashboard() {
           <SelectContent className="bg-[#1a1a1a] border-white/10">
             <SelectItem value="today" className="text-white">Hoje</SelectItem>
             <SelectItem value="yesterday" className="text-white">Ontem</SelectItem>
-            <SelectItem value="week" className="text-white">Últimos 7 Dias</SelectItem>
-            <SelectItem value="month" className="text-white">Último Mês</SelectItem>
-            <SelectItem value="quarter" className="text-white">Último Trimestre</SelectItem>
-            <SelectItem value="year" className="text-white">Último Ano</SelectItem>
+            <SelectItem value="week" className="text-white">Últimos 7 dias</SelectItem>
+            <SelectItem value="month" className="text-white">Último mês</SelectItem>
+            <SelectItem value="quarter" className="text-white">Último trimestre</SelectItem>
+            <SelectItem value="year" className="text-white">Último ano</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -586,3 +630,8 @@ function KPICard({
     </div>
   );
 }
+
+
+
+
+

@@ -1,0 +1,72 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import webpush from "npm:web-push"
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+
+webpush.setVapidDetails(
+  'mailto:contato@arconsertos.com.br',
+  Deno.env.get('VAPID_PUBLIC_KEY') || Deno.env.get('NEXT_PUBLIC_VAPID_PUBLIC_KEY')!,
+  Deno.env.get('VAPID_PRIVATE_KEY')!
+)
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', {
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+      },
+    })
+  }
+
+  try {
+    const { user_id, title, body, message, url } = await req.json()
+    
+    if (!user_id) {
+      return new Response(JSON.stringify({ error: 'user_id é obrigatório' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    )
+
+    const { data: subData, error } = await supabase
+      .from('push_subscriptions')
+      .select('subscription, token')
+      .eq('user_id', user_id)
+      .maybeSingle()
+
+    if (error || !subData) {
+      return new Response(JSON.stringify({ error: 'Inscrição não encontrada' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    const subObj =
+      subData.subscription ||
+      (typeof subData.token === 'string' ? JSON.parse(subData.token) : subData.token)
+
+    const payload = JSON.stringify({
+      title: title || 'AR Consertos',
+      body: body || message || 'Você tem uma nova atualização.',
+      message: body || message || 'Você tem uma nova atualização.',
+      url: url || '/',
+    })
+
+    await webpush.sendNotification(subObj, payload)
+
+    return new Response(JSON.stringify({ success: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  } catch (err: any) {
+    return new Response(JSON.stringify({ error: err.message }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+})

@@ -3,26 +3,24 @@ const withPWA = require('next-pwa')({
   register: true,
   skipWaiting: true,
   disable: process.env.NODE_ENV === 'development',
+  // Limpa caches de versoes antigas do workbox (evita servir JS/CSS corrompidos/antigos)
+  cleanupOutdatedCaches: true,
   fallbacks: {
     document: '/offline',
   },
+  // Excluir chunks de rotas privadas e vídeos do precache
+  exclude: [
+    /chunks\/app\/private\//,
+    /chunks\/app\/parceiro\//,
+    /videos\//,
+  ],
   runtimeCaching: [
-    {
-      urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-      handler: 'NetworkFirst',
-      options: {
-        cacheName: 'supabase-cache',
-        expiration: {
-          maxEntries: 100,
-          maxAgeSeconds: 60 * 60 * 24,
-        },
-      },
-    },
     {
       urlPattern: /\.(?:png|jpg|jpeg|webp|gif|svg)$/i,
       handler: 'CacheFirst',
       options: {
-        cacheName: 'images-cache',
+        // v2: renomeado para invalidar o cache antigo (mojibake em JS/CSS)
+        cacheName: 'images-cache-v2',
         expiration: {
           maxEntries: 200,
           maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -33,43 +31,24 @@ const withPWA = require('next-pwa')({
       urlPattern: /\.(?:js|css)$/i,
       handler: 'StaleWhileRevalidate',
       options: {
-        cacheName: 'static-cache',
+        // v2: renomeado para invalidar chunks antigos corrompidos.
+        // maxAge curto: JS/CSS mudam a cada deploy.
+        cacheName: 'static-cache-v2',
+        expiration: {
+          maxEntries: 100,
+          maxAgeSeconds: 60 * 60 * 24,
+        },
+      },
+    },
+    // Supabase CDN: cache de imagens de storage público
+    {
+      urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/v1\/object\/public\/.*/i,
+      handler: 'CacheFirst',
+      options: {
+        cacheName: 'supabase-images-cache-v2',
         expiration: {
           maxEntries: 100,
           maxAgeSeconds: 60 * 60 * 24 * 7,
-        },
-      },
-    },
-    {
-      urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-      handler: 'StaleWhileRevalidate',
-      options: {
-        cacheName: 'google-fonts-cache',
-        expiration: {
-          maxEntries: 20,
-          maxAgeSeconds: 60 * 60 * 24 * 365,
-        },
-      },
-    },
-    {
-      urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-      handler: 'CacheFirst',
-      options: {
-        cacheName: 'gstatic-fonts-cache',
-        expiration: {
-          maxEntries: 30,
-          maxAgeSeconds: 60 * 60 * 24 * 365,
-        },
-      },
-    },
-    {
-      urlPattern: /\/api\/.*/i,
-      handler: 'NetworkFirst',
-      options: {
-        cacheName: 'api-cache',
-        expiration: {
-          maxEntries: 50,
-          maxAgeSeconds: 60 * 60,
         },
       },
     },
@@ -78,9 +57,11 @@ const withPWA = require('next-pwa')({
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
+  // SEGURANÇA E ANTI-ENGENHARIA REVERSA:
+  // Desativa source maps no navegador em produção (impede visualização do TypeScript original via DevTools)
+  productionBrowserSourceMaps: false,
+  // Permite build isolado (sem colidir com o `next dev` rodando em .next)
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   images: {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: [
@@ -89,16 +70,23 @@ const nextConfig = {
         hostname: 'tyzwzjhwoldzxcybhwda.supabase.co',
         pathname: '/storage/v1/object/public/**',
       },
+      {
+        protocol: 'https',
+        hostname: '**.supabase.co',
+        pathname: '/**',
+      },
     ],
   },
-  env: {
-    ARC_SYS_GATEWAY_ENDPOINT: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-    ARC_SYS_CLIENT_PASSKEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
-  },
+  // SEGURANÇA: Não expor variáveis de ambiente no bundle do cliente via env:{}.
+  // Use NEXT_PUBLIC_ prefix nas variáveis que precisam ser acessíveis no cliente.
+  // Variáveis sem NEXT_PUBLIC_ ficam apenas no servidor.
   experimental: {
-    optimizePackageImports: ['lucide-react', '@radix-ui/react-icons'],
+    optimizePackageImports: [
+      'lucide-react',
+      '@radix-ui/react-icons',
+    ],
   },
-  webpack: (config, { isServer }) => {
+  webpack: (config) => {
     config.ignoreWarnings = [
       { module: /node_modules\/@supabase/ },
       { message: /Serializing big strings/ },
@@ -110,14 +98,13 @@ const nextConfig = {
       { key: 'X-Frame-Options', value: 'DENY' },
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-      { key: 'X-XSS-Protection', value: '1; mode=block' },
     ];
 
     if (process.env.NODE_ENV === 'production') {
       securityHeaders.push(
         { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-        { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.mercadopago.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https: data:; img-src 'self' data: blob: https://*.supabase.co https://www.google-analytics.com https://*.google-analytics.com; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.mercadopago.com https://*.mercadopago.com https://*.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://*.mercadopago.com https://sdk.mercadopago.com; frame-ancestors 'none';" },
+        { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.mercadopago.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://www.google-analytics.com https://*.google-analytics.com; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.mercadopago.com https://*.mercadopago.com https://*.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://*.mercadopago.com https://sdk.mercadopago.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://*.mercadopago.com; upgrade-insecure-requests;" },
       );
     }
 
@@ -129,12 +116,8 @@ const nextConfig = {
     ];
   },
   async redirects() {
-    return [
-      // Legacy format: /servico/{name}--{id} -> /servico/{category}/{name}
-      // Note: We can't dynamically redirect without knowing the category,
-      // so we keep the old format working via the catch-all route
-    ];
+    return [];
   },
 };
 
-module.exports = withPWA(nextConfig);
+module.exports = process.env.NODE_ENV === "production" ? withPWA(nextConfig) : nextConfig;

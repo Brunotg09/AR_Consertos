@@ -1,4 +1,5 @@
 "use client";
+export const dynamic = "force-dynamic";
 
 import { useState, useEffect, useCallback } from "react";
 import {
@@ -15,12 +16,15 @@ import {
   Wrench,
   Package,
   User,
+  Users,
   Phone,
   Mail,
   MessageSquare,
   X,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   Banknote,
   QrCode,
@@ -30,21 +34,25 @@ import {
   Building2,
   Calendar,
   LayoutGrid,
+  Star,
 } from "lucide-react";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { sendOrderEmail } from "@/lib/email";
+import {
+  isFullyDelegated,
+  getAgendamentoData,
+  passaNoStatus as passaNoStatusLib,
+  noPeriodo as noPeriodoLib,
+  passaNoTipo as passaNoTipoLib,
+  type StatusFilter,
+  type TypeFilter,
+  type PeriodOption,
+} from "@/lib/orders-filters";
 import { Button } from "@/components/ui/button";
+import ServicePaymentDialog from "@/components/ServicePaymentDialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,6 +63,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -75,6 +91,7 @@ import {
 import { useServices } from "@/hooks/useServices";
 import { generateOSPDF, generateSingleItemOSPDF, PDFCliente, PDFOrder, PDFOrderItem } from "@/lib/generateOSPDF";
 import PassarParaParceiroDialog from "@/components/admin/PassarParaParceiroDialog";
+import EquipeValoresSection from "@/components/EquipeValoresSection";
 import { mapServiceToPartnerCategory } from "@/lib/partner-utils";
 
 // Types
@@ -172,6 +189,18 @@ interface ServiceOrder {
   payment_status: string;
   amount_paid: number;
   payments: { date: string; amount: number; method: string; note?: string }[];
+  // Oferta v2
+  category?: string | null;
+  commission_percentage?: number | null;
+  offer_expires_at?: string | null;
+  offered_to?: string[] | null;
+  os_type?: string | null;
+  accepted_by?: string | null;
+  // Avaliação pública
+  rating_token?: string | null;
+  rated_at?: string | null;
+  rating?: number | null;
+  review?: string | null;
 }
 
 // WhatsApp notification simulator
@@ -198,16 +227,24 @@ const TIPOS_PEDIDO = [
   },
 ] as const;
 
+const ITEMS_PER_PAGE = 25;
+
 export default function PedidosPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "servico" | "produto" | "agendamento">("all");
   // "todos" | "abertos" | um dos valores de orders.status
-  const [statusFilter, setStatusFilter] = useState("todos");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("todos");
   // "qualquer" | "hoje" | "7" | "30" | "mes" (data de criação do pedido)
-  const [periodoFilter, setPeriodoFilter] = useState("qualquer");
+  const [periodoFilter, setPeriodoFilter] = useState<PeriodOption>("qualquer");
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Reinicia para a primeira página sempre que os filtros mudarem
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, typeFilter, statusFilter, periodoFilter]);
 
   // Agendamento (editar depois de criado)
   const [agendamentoDialogOpen, setAgendamentoDialogOpen] = useState(false);
@@ -230,6 +267,10 @@ export default function PedidosPage() {
   const [soPaymentDialogOpen, setSOPaymentDialogOpen] = useState(false);
   const [selectedSO, setSelectedSO] = useState<ServiceOrder | null>(null);
   const [soPaymentForm, setSOPaymentForm] = useState({ amount: "", method: "dinheiro" as "dinheiro" | "pix" | "cartao", note: "" });
+
+  // Dialog: Equipe e Valores (admin)
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false);
+  const [teamSO, setTeamSO] = useState<ServiceOrder | null>(null);
 
   // Selected items
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -264,10 +305,7 @@ export default function PedidosPage() {
   // Services from Supabase
   const { services: servicesData } = useServices({ activeOnly: true });
 
-  // Payment form
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("");
-  const [paymentNote, setPaymentNote] = useState("");
+  // Payment form (removido: agora o diálogo de item usa ServicePaymentDialog)
 
   // Complete service form
   const [serviceDiagnosis, setServiceDiagnosis] = useState("");
@@ -327,6 +365,18 @@ export default function PedidosPage() {
     address: string | null;
     total: number;
     category?: string;
+    // Modo edição
+    mode?: "create" | "edit";
+    serviceOrderId?: string;
+    initialData?: {
+      status: string;
+      category: string;
+      commission_percentage: number;
+      offer_expires_at: string | null;
+      offered_to: string[] | null;
+      os_type: string;
+      accepted_by: string | null;
+    };
   } | null>(null);
 
   const fetchOrders = useCallback(async () => {
@@ -354,10 +404,14 @@ export default function PedidosPage() {
           .in("order_id", orderIds);
         allItems = itemsData || [];
 
-        const { data: soData } = await supabase
+        // service_orders tem DUAS FKs para partners (partner_id e accepted_by):
+        // sem a FK explícita o PostgREST falha com PGRST201 e o select volta
+        // null (as OS somiam silenciosamente da listagem do admin).
+        const { data: soData, error: soError } = await supabase
           .from("service_orders")
-          .select("*, partner:partners(full_name)")
+          .select("*, partner:partners!service_orders_partner_id_fkey(full_name)")
           .in("order_id", orderIds);
+        if (soError) console.error("[pedidos] service_orders:", soError.message);
         allServiceOrders = soData || [];
       }
 
@@ -448,62 +502,8 @@ export default function PedidosPage() {
     fetchPartners();
   }, [fetchOrders, fetchClientes, fetchProductos, fetchProfiles, fetchPartners]);
 
-  // Vindo do sino: /private/pedidos?pedido=<id> — expande e rola até o cartão.
-  // window.location.search de propósito: useSearchParams() exige <Suspense> no build do Next 13.5.
-  useEffect(() => {
-    const pedido = new URLSearchParams(window.location.search).get("pedido");
-    if (!pedido) return;
-
-    setExpandedOrder(pedido);
-    if (loading) return;
-
-    const timer = setTimeout(() => {
-      document
-        .getElementById(`pedido-${pedido}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [loading]);
-
-  // O sino também avisa por evento: se a página já está aberta, o router.push do
-  // ?pedido= não re-dispara o efeito de cima (as deps são [loading]), e clicar em
-  // outra notificação precisaria reabrir de novo.
-  useEffect(() => {
-    const abrir = (evento: Event) => {
-      const id = (evento as CustomEvent<string>).detail;
-      if (!id) return;
-
-      setExpandedOrder(id);
-      // A lista pode ainda estar carregando — tenta de novo antes de desistir.
-      [300, 900].forEach((ms) => {
-        window.setTimeout(() => {
-          document
-            .getElementById(`pedido-${id}`)
-            ?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }, ms);
-      });
-    };
-
-    window.addEventListener("abrir-pedido", abrir);
-    return () => window.removeEventListener("abrir-pedido", abrir);
-  }, []);
-
-  // Pedido totalmente delegado (todos os itens são serviços com parceiro) → some da lista
-  const isFullyDelegated = (order: (typeof orders)[number]) => {
-    const items = order.items || [];
-    if (items.length === 0) return false;
-    return items.every((item) => {
-      if (item.item_type !== "servico") return false;
-      return (
-        !!item.partner_id ||
-        !!item.service_order_id ||
-        (order.service_orders || []).some(
-          (so) => (so as { order_item_id?: number }).order_item_id === item.id
-        )
-      );
-    });
-  };
+  // isFullyDelegated agora vem de @/lib/orders-filters (única fonte da verdade)
+  // Pedido totalmente delegado (todos os itens = serviços com parceiro) → some da lista do admin
 
   // Filtered lists
   const FINALIZED_STATUSES = ["concluido", "cancelado", "pronto", "entregue"];
@@ -514,45 +514,21 @@ export default function PedidosPage() {
    *
    * Sem o marcador, uma data qualquer (ex.: a que o checkout grava sozinho em
    * todo pedido) nunca vira filtro "Agendamento", selo ou lembrete.
+   *
+   * Agora vem de @/lib/orders-filters (única fonte da verdade).
    */
   const agendamentoDoPedido = (order: Order): string | null => {
-    if (!order.is_scheduled) return null;
-    if (FINALIZED_STATUSES.includes(order.status)) return null;
-    return dataAgendamento(order.items || []);
+    return getAgendamentoData(order);
   };
 
-  /**
-   * Filtro por status: "todos" passa tudo; "abertos" é o atalho pra ver só o
-   * que ainda está rolando (esconde concluído/cancelado/pronto/entregue).
-   */
+  // passaNoStatus e noPeriodo vêm de @/lib/orders-filters (única fonte da verdade)
+  // Wrappers locais passam os filtros de estado do componente
   const passaNoStatus = (order: Order): boolean => {
-    if (statusFilter === "todos") return true;
-    if (statusFilter === "abertos")
-      return !FINALIZED_STATUSES.includes(order.status);
-    return order.status === statusFilter;
+    return passaNoStatusLib(order, statusFilter);
   };
 
-  /** Filtro por período — sempre pela data de CRIAÇÃO do pedido. */
   const noPeriodo = (order: Order): boolean => {
-    if (periodoFilter === "qualquer") return true;
-
-    const criado = new Date(order.created_at);
-    if (Number.isNaN(criado.getTime())) return false;
-
-    if (periodoFilter === "hoje") {
-      return criado.toDateString() === new Date().toDateString();
-    }
-
-    if (periodoFilter === "mes") {
-      const agora = new Date();
-      return (
-        criado.getMonth() === agora.getMonth() &&
-        criado.getFullYear() === agora.getFullYear()
-      );
-    }
-
-    // "7" / "30" — dias corridos desde a criação
-    return (Date.now() - criado.getTime()) / 86_400_000 <= Number(periodoFilter);
+    return noPeriodoLib(order, periodoFilter);
   };
 
   const filteredOrders = orders.filter((order) => {
@@ -593,6 +569,66 @@ export default function PedidosPage() {
     if (typeFilter === "produto") return hasProduto;
     return true;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / ITEMS_PER_PAGE));
+  const validCurrentPage = Math.min(Math.max(currentPage, 1), totalPages);
+  const paginatedOrders = filteredOrders.slice(
+    (validCurrentPage - 1) * ITEMS_PER_PAGE,
+    validCurrentPage * ITEMS_PER_PAGE
+  );
+
+  // Vindo do sino: /private/pedidos?pedido=<id> — expande e rola até o cartão.
+  // window.location.search de propósito: useSearchParams() exige <Suspense> no build do Next 13.5.
+  useEffect(() => {
+    const pedido = new URLSearchParams(window.location.search).get("pedido");
+    if (!pedido) return;
+
+    setExpandedOrder(pedido);
+
+    const index = filteredOrders.findIndex((o) => o.id === pedido);
+    if (index !== -1) {
+      setCurrentPage(Math.floor(index / ITEMS_PER_PAGE) + 1);
+    }
+
+    if (loading) return;
+
+    const timer = setTimeout(() => {
+      document
+        .getElementById(`pedido-${pedido}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [loading, filteredOrders]);
+
+  // O sino também avisa por evento: se a página já está aberta, o router.push do
+  // ?pedido= não re-dispara o efeito de cima (as deps são [loading]), e clicar em
+  // outra notificação precisaria reabrir de novo.
+  useEffect(() => {
+    const abrir = (evento: Event) => {
+      const id = (evento as CustomEvent<string>).detail;
+      if (!id) return;
+
+      setExpandedOrder(id);
+
+      const index = filteredOrders.findIndex((o) => o.id === id);
+      if (index !== -1) {
+        setCurrentPage(Math.floor(index / ITEMS_PER_PAGE) + 1);
+      }
+
+      // A lista pode ainda estar carregando — tenta de novo antes de desistir.
+      [300, 900].forEach((ms) => {
+        window.setTimeout(() => {
+          document
+            .getElementById(`pedido-${id}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, ms);
+      });
+    };
+
+    window.addEventListener("abrir-pedido", abrir);
+    return () => window.removeEventListener("abrir-pedido", abrir);
+  }, [filteredOrders]);
 
   const filteredClientes = clientes.filter((c) =>
     c.nome.toLowerCase().includes(clientSearch.toLowerCase()) ||
@@ -772,6 +808,13 @@ export default function PedidosPage() {
       if (sendEmail) {
         sendOrderEmail({ type: "order_status_update", orderId, status: newStatus });
       }
+
+      // Web Push notification (celular/PWA)
+      fetch("/api/notifications/order-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, newStatus }),
+      }).catch(() => {});
 
       toast.success(`Status atualizado para ${getStatusLabel(newStatus)}`);
       fetchOrders();
@@ -1109,67 +1152,21 @@ export default function PedidosPage() {
     }
   };
 
-  // Payment handling
+  // Payment handling — cobrança real no item (PIX / Aproximação / Cartão / Dinheiro)
   const openPaymentDialog = (order: Order, item: OrderItem) => {
     setSelectedOrder(order);
     setSelectedItem(item);
-    setPaymentAmount("");
-    setPaymentMethod("");
-    setPaymentNote("");
     setPaymentDialogOpen(true);
   };
 
-  const handleAddPayment = async () => {
-    if (!selectedItem || !selectedOrder) return;
-
-    const maxPayment = (selectedItem.price || 0) * selectedItem.quantity - (selectedItem.amount_paid || 0);
-    const amount = parseFloat(paymentAmount);
-
-    if (!amount || amount <= 0) {
-      toast.error("Valor inválido");
-      return;
-    }
-
-    if (amount > maxPayment) {
-      toast.error(`Valor máximo: ${formatCurrency(maxPayment)}`);
-      return;
-    }
-
-    if (!paymentMethod) {
-      toast.error("Selecione o método de pagamento");
-      return;
-    }
-
-    try {
-      const newPayment = {
-        date: new Date().toISOString(),
-        amount,
-        method: paymentMethod,
-        note: paymentNote || undefined,
-      };
-
-      const newPayments = [...(selectedItem.payments || []), newPayment];
-      const newAmountPaid = (selectedItem.amount_paid || 0) + amount;
-      const totalPrice = (selectedItem.price || 0) * selectedItem.quantity;
-      const newPaymentStatus = newAmountPaid >= totalPrice ? "pago" : "pago_parcial";
-
-      const { error } = await supabase
-        .from("order_items")
-        .update({
-          payments: newPayments,
-          amount_paid: newAmountPaid,
-          payment_status: newPaymentStatus,
-        })
-        .eq("id", selectedItem.id);
-
-      if (error) throw error;
-
-      toast.success("Pagamento registrado");
-      setPaymentDialogOpen(false);
-      fetchOrders();
-    } catch (error) {
-      toast.error("Erro ao registrar pagamento");
-    }
+  /** Valor já pago no item — o diálogo usa para confirmar PIX sem F5. */
+  const fetchItemPaid = async (itemId: number): Promise<number> => {
+    const { data } = await supabase
+      .from("order_items")
+      .select("amount_paid")
+      .eq("id", itemId)
+      .maybeSingle();
+    return Number(data?.amount_paid || 0);
   };
 
   // Complete service
@@ -1740,7 +1737,7 @@ export default function PedidosPage() {
 
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
           {/* Status */}
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StatusFilter)}>
             <SelectTrigger
               className={`h-auto min-h-[44px] w-auto gap-2 rounded-xl px-3.5 py-1.5 text-left transition-colors ${
                 statusFilter === "todos"
@@ -1778,7 +1775,7 @@ export default function PedidosPage() {
           </Select>
 
           {/* Período */}
-          <Select value={periodoFilter} onValueChange={setPeriodoFilter}>
+          <Select value={periodoFilter} onValueChange={(value) => setPeriodoFilter(value as PeriodOption)}>
             <SelectTrigger
               className={`h-auto min-h-[44px] w-auto gap-2 rounded-xl px-3.5 py-1.5 text-left transition-colors ${
                 periodoFilter === "qualquer"
@@ -1851,7 +1848,7 @@ export default function PedidosPage() {
             <p className="text-white/50">Nenhum pedido encontrado</p>
           </div>
         ) : (
-          filteredOrders.map((order) => {
+          paginatedOrders.map((order) => {
             const paymentSummary = getPaymentSummary(order.items || []);
             const isExpanded = expandedOrder === order.id;
             const agendamentoData = agendamentoDoPedido(order);
@@ -1995,16 +1992,28 @@ export default function PedidosPage() {
                         .map((item) => {
                         const itemTotal = (item.price || 0) * item.quantity;
                         const itemPaid = item.amount_paid || 0;
-                        const isPaid = item.payment_status === "pago";
-                        const isPartial = item.payment_status === "pago_parcial";
-                        const isCompleted = item.completed_at && item.item_type === "servico";
                         const itemSO = item.service_order_id
                           ? (order.service_orders || []).find((so) => so.id === item.service_order_id)
                           : undefined;
+                        // Completed: order_item marked concluido OR OS completed
+                        const isCompleted =
+                          (item.status === "concluido" && item.item_type === "servico") ||
+                          (itemSO && itemSO.status === "completed");
+                        // Payment status: use OS payment_status for items with OS, else order_item
+                        const paymentStatus = itemSO ? itemSO.payment_status : item.payment_status;
+                        const isPaid = paymentStatus === "paid";
+                        const isPartial = paymentStatus === "partial" || paymentStatus === "pago_parcial";
                         const inPartnerFlow = !!(item.partner_id || item.service_order_id);
                         const partnerSoLabel = itemSO
                           ? { offered: "Ofertado", accepted: "Aceito", in_progress: "Em andamento", completed: "Concluído", pending: "Aguardando", expired: "Expirado", cancelled: "Cancelado" }[itemSO.status] || itemSO.status
                           : "Com Parceiro";
+                        // Evaluation: show if OS completed, has rating_token, not yet rated
+                        const canRate =
+                          item.item_type === "servico" &&
+                          itemSO &&
+                          itemSO.status === "completed" &&
+                          itemSO.rating_token &&
+                          !itemSO.rated_at;
 
                         return (
                           <div
@@ -2105,12 +2114,26 @@ export default function PedidosPage() {
                                   </button>
                                 )}
                                 {item.item_type === "servico" && isCompleted && (
-                                  <button
-                                    onClick={() => openCompleteServiceDialog(order, item)}
-                                    className="rounded bg-blue-500/20 px-2 py-1 text-xs text-blue-400 hover:bg-blue-500/30"
-                                  >
-                                    Editar
-                                  </button>
+                                  <>
+                                    <button
+                                      onClick={() => openCompleteServiceDialog(order, item)}
+                                      className="rounded bg-blue-500/20 px-2 py-1 text-xs text-blue-400 hover:bg-blue-500/30"
+                                    >
+                                      Editar
+                                    </button>
+                                    {canRate && itemSO && (
+                                      <a
+                                        href={`/avaliar/${itemSO.rating_token}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="rounded bg-emerald-500/20 px-2 py-1 text-xs text-emerald-400 hover:bg-emerald-500/30 flex items-center gap-1"
+                                        title="Enviar link de avaliação ao cliente"
+                                      >
+                                        <Star className="h-3 w-3 fill-current" />
+                                        Avaliar
+                                      </a>
+                                    )}
+                                  </>
                                 )}
                                 {item.item_type === "produto" && !isCompleted && (
                                   <button
@@ -2141,7 +2164,7 @@ export default function PedidosPage() {
                                   !item.partner_id &&
                                   !isCompleted &&
                                   item.price != null &&
-                                  item.price > 0 && (
+                                  item.price > 0 && !itemSO && (
                                     <button
                                       onClick={() => {
                                         setOfferContext({
@@ -2161,6 +2184,51 @@ export default function PedidosPage() {
                                       Passar p/ Parceiro
                                     </button>
                                   )}
+                                {/* Botão: Ver/Editar Equipe (se há OS) */}
+                                {itemSO && (
+                                  <button
+                                    onClick={() => {
+                                      setTeamSO(itemSO);
+                                      setTeamDialogOpen(true);
+                                    }}
+                                    className="rounded bg-purple-500/20 px-2 py-1 text-xs text-purple-400 hover:bg-purple-500/30"
+                                    title="Ver/Editar Equipe e Valores"
+                                  >
+                                    Equipe
+                                  </button>
+                                )}
+                                {/* Editar oferta existente (status offered) */}
+                                {itemSO && itemSO.status === "offered" && (
+                                  <button
+                                    onClick={() => {
+                                      setOfferContext({
+                                        orderId: order.id,
+                                        itemId: item.id,
+                                        clientName: order.cliente?.nome || "Cliente",
+                                        clientPhone: order.cliente?.telefone || null,
+                                        address: order.notes || null,
+                                        total: item.price || 0,
+                                        category: itemSO.category ?? undefined,
+                                        mode: "edit",
+                                        serviceOrderId: itemSO.id,
+                                        initialData: {
+                                          status: itemSO.status,
+                                          category: itemSO.category ?? "",
+                                          commission_percentage: itemSO.commission_percentage ?? 30,
+                                          offer_expires_at: itemSO.offer_expires_at ?? null,
+                                          offered_to: itemSO.offered_to ?? null,
+                                          os_type: itemSO.os_type ?? "ar_consertos",
+                                          accepted_by: itemSO.accepted_by ?? null,
+                                        },
+                                      });
+                                      setOfferDialogOpen(true);
+                                    }}
+                                    className="rounded bg-[#C9A84C]/20 px-2 py-1 text-xs text-[#C9A84C] hover:bg-[#C9A84C]/30"
+                                    title="Editar oferta existente"
+                                  >
+                                    Editar oferta
+                                  </button>
+                                )}
                                 {/* O.S. individual */}
                                 <button
                                   onClick={() => handlePrintItemOS(order, item)}
@@ -2289,6 +2357,54 @@ export default function PedidosPage() {
             );
           })
         )}
+
+        {/* Pagination Controls */}
+        {!loading && filteredOrders.length > 0 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-xl border border-white/[0.06] bg-[#0f0f0f] p-4">
+            <p className="text-xs text-white/50">
+              Mostrando <span className="font-medium text-white">{((validCurrentPage - 1) * ITEMS_PER_PAGE) + 1}</span> a{" "}
+              <span className="font-medium text-white">{Math.min(validCurrentPage * ITEMS_PER_PAGE, filteredOrders.length)}</span> de{" "}
+              <span className="font-medium text-white">{filteredOrders.length}</span> pedidos
+            </p>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCurrentPage((p) => Math.max(p - 1, 1));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                disabled={validCurrentPage <= 1}
+                className="h-8 border-white/10 bg-white/[0.02] text-xs text-white hover:bg-white/[0.06] disabled:opacity-30 disabled:pointer-events-none"
+              >
+                <ChevronLeft className="mr-1 h-3.5 w-3.5" />
+                Anterior
+              </Button>
+
+              <div className="flex items-center gap-1 px-2 text-xs text-white/70">
+                <span>Página</span>
+                <span className="font-semibold text-white">{validCurrentPage}</span>
+                <span>de</span>
+                <span className="font-semibold text-white">{totalPages}</span>
+              </div>
+
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setCurrentPage((p) => Math.min(p + 1, totalPages));
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                disabled={validCurrentPage >= totalPages}
+                className="h-8 border-white/10 bg-white/[0.02] text-xs text-white hover:bg-white/[0.06] disabled:opacity-30 disabled:pointer-events-none"
+              >
+                Próximo
+                <ChevronRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Assign Partner Dialog */}
@@ -2408,47 +2524,33 @@ export default function PedidosPage() {
         </DialogContent>
       </Dialog>
 
-      {/* SO Payment Dialog */}
-      <Dialog open={soPaymentDialogOpen} onOpenChange={setSOPaymentDialogOpen}>
-        <DialogContent className="max-w-md border-white/[0.06] bg-[#0f0f0f]">
-          <DialogHeader>
-            <DialogTitle className="text-white">Registrar Pagamento - OS</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            {selectedSO && (
-              <div className="rounded-lg bg-white/[0.02] p-3 text-sm">
-                <p className="text-white/70">Cliente: <span className="font-medium text-white">{selectedSO.client_name}</span></p>
-                <p className="text-white/70">Total: <span className="font-medium text-white">{formatCurrency(Number(selectedSO.total) || 0)}</span></p>
-                <p className="text-white/70">Pago: <span className="font-medium text-[#22c55e]">{formatCurrency(Number(selectedSO.amount_paid) || 0)}</span></p>
-                <p className="text-white/70">Restante: <span className="font-medium text-[#F59E0B]">{formatCurrency((Number(selectedSO.total) || 0) - (Number(selectedSO.amount_paid) || 0))}</span></p>
-              </div>
-            )}
-            <div className="space-y-2">
-              <Label className="text-white/70">Valor (R$) *</Label>
-              <Input type="number" step="0.01" min="0" value={soPaymentForm.amount} onChange={(e) => setSOPaymentForm({ ...soPaymentForm, amount: e.target.value })} className="border-white/10 bg-[#1a1a1a] text-white" />
-            </div>
-            <div className="space-y-2">
-              <Label className="text-white/70">Método *</Label>
-              <div className="flex gap-2">
-                {[{ value: "dinheiro", label: "Dinheiro", icon: Banknote }, { value: "pix", label: "PIX", icon: QrCode }, { value: "cartao", label: "Cartão", icon: CreditCard }].map((opt) => (
-                  <button key={opt.value} type="button" onClick={() => setSOPaymentForm({ ...soPaymentForm, method: opt.value as any })}
-                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-all ${soPaymentForm.method === opt.value ? "border-[#C9A84C] bg-[#C9A84C]/10 text-[#C9A84C]" : "border-white/10 bg-white/[0.02] text-white/50 hover:text-white/70"}`}>
-                    <opt.icon className="h-3.5 w-3.5" /> {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label className="text-white/70">Observação</Label>
-              <Input value={soPaymentForm.note} onChange={(e) => setSOPaymentForm({ ...soPaymentForm, note: e.target.value })} placeholder="Ex: Pagamento referente à visita..." className="border-white/10 bg-[#1a1a1a] text-white" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setSOPaymentDialogOpen(false)} className="text-white/60 hover:text-white">Cancelar</Button>
-            <Button onClick={handleSOPayment} className="bg-[#C9A84C] hover:bg-[#C9A84C]/90 text-black">Registrar</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* SO Payment Dialog Unificado */}
+      {selectedSO && (
+        <ServicePaymentDialog
+          open={soPaymentDialogOpen}
+          onOpenChange={setSOPaymentDialogOpen}
+          serviceOrderId={selectedSO.id}
+          serviceName="Ordem de Serviço"
+          clientName={selectedSO.client_name}
+          remainingAmount={Math.max(0, (Number(selectedSO.total) || 0) - (Number(selectedSO.amount_paid) || 0))}
+          totalAmount={Number(selectedSO.total) || 0}
+          isOffer={Boolean(selectedSO.order_id || (selectedSO.commission_percentage && Number(selectedSO.commission_percentage) > 0))}
+          platformFeePct={4.49}
+          mode="admin"
+          clientHasAccount={Boolean(selectedSO.order_id)}
+          onPaid={() => {
+            fetchOrders();
+          }}
+          fetchPaid={async () => {
+            const { data } = await supabase
+              .from("service_orders")
+              .select("amount_paid")
+              .eq("id", selectedSO.id)
+              .maybeSingle();
+            return Number(data?.amount_paid || 0);
+          }}
+        />
+      )}
 
       {/* New Order Dialog */}
       <Dialog open={newOrderDialogOpen} onOpenChange={setNewOrderDialogOpen}>
@@ -2889,88 +2991,26 @@ export default function PedidosPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Payment Dialog */}
-      <Dialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-white">Adicionar Pagamento</DialogTitle>
-            <DialogDescription className="text-white/60">
-              Registre um novo pagamento para este item
-            </DialogDescription>
-          </DialogHeader>
-
-          {selectedItem && (
-            <div className="space-y-4">
-              <div className="rounded-lg bg-white/[0.02] p-3">
-                <p className="font-medium text-white">{selectedItem.item_name}</p>
-                <div className="mt-1 flex items-center gap-2 text-sm text-white/50">
-                  <span>Total: {formatCurrency((selectedItem.price || 0) * selectedItem.quantity)}</span>
-                  <span>|</span>
-                  <span>Pago: {formatCurrency(selectedItem.amount_paid || 0)}</span>
-                  <span>|</span>
-                  <span className="text-[#C9A84C]">
-                    Falta: {formatCurrency((selectedItem.price || 0) * selectedItem.quantity - (selectedItem.amount_paid || 0))}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="space-y-2">
-                  <Label className="text-white/70">Valor</Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    placeholder={`Máximo: ${formatCurrency((selectedItem.price || 0) * selectedItem.quantity - (selectedItem.amount_paid || 0))}`}
-                    className="rounded-xl border-white/10 bg-white/[0.02] text-white"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-white/70">Método</Label>
-                  <Select value={paymentMethod || undefined} onValueChange={setPaymentMethod}>
-                    <SelectTrigger className="rounded-xl border-white/10 bg-white/[0.02] text-white">
-                      <SelectValue placeholder="Selecione" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-[#1a1a1a] border-white/10">
-                      <SelectItem value="dinheiro" className="text-white">Dinheiro</SelectItem>
-                      <SelectItem value="pix" className="text-white">PIX</SelectItem>
-                      <SelectItem value="cartao" className="text-white">Cartão</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-white/70">Observação (opcional)</Label>
-                  <Input
-                    value={paymentNote}
-                    onChange={(e) => setPaymentNote(e.target.value)}
-                    placeholder="Ex: Entrada, Pagamento parcial..."
-                    className="rounded-xl border-white/10 bg-white/[0.02] text-white"
-                  />
-                </div>
-              </div>
-            </div>
+      {/* Payment Dialog — cobrança real em qualquer item (sem OS):
+          PIX (QR e confirmação automática), Aproximação/NFC, Cartão e Dinheiro */}
+      {selectedOrder && selectedItem && (
+        <ServicePaymentDialog
+          open={paymentDialogOpen}
+          onOpenChange={setPaymentDialogOpen}
+          orderId={selectedOrder.id}
+          orderItemId={selectedItem.id}
+          serviceName={selectedItem.item_name}
+          clientName={selectedOrder.cliente?.nome}
+          remainingAmount={Math.max(
+            0,
+            (selectedItem.price || 0) * selectedItem.quantity - (selectedItem.amount_paid || 0)
           )}
-
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setPaymentDialogOpen(false)}
-              className="rounded-xl border-white/10 text-white/70"
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleAddPayment}
-              className="rounded-xl bg-[#E30613] text-white hover:bg-[#E30613]/90"
-            >
-              Confirmar Pagamento
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          totalAmount={(selectedItem.price || 0) * selectedItem.quantity}
+          mode="admin"
+          onPaid={() => fetchOrders()}
+          fetchPaid={() => fetchItemPaid(selectedItem.id)}
+        />
+      )}
 
       {/* Complete Service Dialog */}
       <Dialog open={completeServiceDialogOpen} onOpenChange={setCompleteServiceDialogOpen}>
@@ -3229,7 +3269,28 @@ export default function PedidosPage() {
           total={offerContext.total}
           initialCategory={offerContext.category}
           onOfferCreated={fetchOrders}
+          mode={offerContext.mode}
+          serviceOrderId={offerContext.serviceOrderId}
+          initialData={offerContext.initialData}
         />
+      )}
+
+      {/* Equipe e Valores (admin) */}
+      {teamDialogOpen && teamSO && (
+        <Dialog open={teamDialogOpen} onOpenChange={setTeamDialogOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-[#C9A84C]" />
+                Equipe e Valores — Admin
+              </DialogTitle>
+            </DialogHeader>
+            <EquipeValoresSection
+              serviceOrderId={teamSO.id}
+              mode="admin"
+            />
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

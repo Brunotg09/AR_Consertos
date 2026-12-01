@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Cookie, Settings } from "lucide-react";
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 const COOKIE_KEY = "ar_conserto_cookie_consent";
 
@@ -24,10 +25,6 @@ function getStoredConsent(): CookieConsent | null {
 
 function saveConsent(consent: CookieConsent) {
   localStorage.setItem(COOKIE_KEY, JSON.stringify(consent));
-  // Sincroniza com a chave lida pelo GoogleAnalytics (ar_consertos_cookie_consent
-  // === "accepted" quando analytics permitido) e avisa os scripts de terceiros.
-  // Antes este banner gravava só a chave própria (ar_conserto_cookie_consent), então
-  // o GA4 nunca recebia o consentimento e nunca rodava.
   localStorage.setItem(
     "ar_consertos_cookie_consent",
     consent.analytics ? "accepted" : "rejected"
@@ -39,6 +36,11 @@ export function CookieBanner() {
   const [visible, setVisible] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [analytics, setAnalytics] = useState(false);
+  const { settings } = useSeasonalTheme();
+  const accent = settings?.accent_color || "#E30613";
+  const primary = settings?.primary_color || "#C9A84C";
+  const textColor = "var(--brand-text-color)";
+  const mutedColor = "rgba(var(--brand-text-color-rgb), 0.5)";
 
   useEffect(() => {
     const consent = getStoredConsent();
@@ -70,7 +72,6 @@ export function CookieBanner() {
     setVisible(true);
   }
 
-  // Expõe a função globalmente para o footer chamar
   useEffect(() => {
     (window as any).openCookieSettings = openSettings;
   }, []);
@@ -80,21 +81,21 @@ export function CookieBanner() {
   return (
     <div
       className="fixed bottom-0 left-0 right-0 z-[500] border-t border-white/10"
-      style={{ backgroundColor: "#111111" }}
+      style={{ backgroundColor: "rgba(17,17,17,0.95)" }}
     >
       <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-5 px-4 py-5 sm:flex-row sm:items-center sm:gap-5 sm:px-6 lg:px-8">
         {/* Texto */}
         <div className="flex-1 min-w-[280px]">
           <div className="mb-1.5 flex items-center gap-2">
-            <Cookie className="h-4 w-4" style={{ color: "#C9A84C" }} />
-            <h4 className="font-bebas text-lg tracking-wide text-white">
+            <Cookie className="h-4 w-4" style={{ color: primary }} />
+            <h4 className="font-bebas text-lg tracking-wide" style={{ color: textColor }}>
               Este site utiliza cookies
             </h4>
           </div>
-          <p className="text-xs leading-relaxed" style={{ color: "#888" }}>
+          <p className="text-xs leading-relaxed" style={{ color: mutedColor }}>
             Utilizamos cookies para melhorar sua experiência, funcionalidades do site e
             estatísticas de acesso. Ao continuar navegando, você concorda com nossa{" "}
-            <Link href="/politica-de-privacidade" className="underline hover:text-white transition-colors" style={{ color: "#C9A84C" }}>
+            <Link href="/politica-de-privacidade" className="underline hover:text-white transition-colors" style={{ color: primary }}>
               Política de Privacidade
             </Link>.
           </p>
@@ -105,23 +106,29 @@ export function CookieBanner() {
           <button
             onClick={acceptAll}
             className="rounded-lg px-5 py-2.5 text-xs font-bold text-white transition-all hover:brightness-110"
-            style={{ backgroundColor: "#E30613" }}
+            style={{
+              backgroundColor: accent,
+              color: settings?.button_text || "#ffffff",
+            }}
           >
             Aceitar Todos
           </button>
           <button
             onClick={acceptEssential}
             className="rounded-lg border px-5 py-2.5 text-xs font-bold transition-all hover:bg-white/5"
-            style={{ borderColor: "#C9A84C", color: "#C9A84C" }}
+            style={{
+              borderColor: primary,
+              color: primary,
+            }}
           >
             Apenas Essenciais
           </button>
           <button
             onClick={() => setCustomOpen(!customOpen)}
             className="rounded-lg border border-white/15 bg-white/[0.06] px-5 py-2.5 text-xs font-bold transition-all hover:bg-white/10"
-            style={{ color: "#d0d0d0" }}
+            style={{ color: mutedColor }}
           >
-            <Settings className="mr-1.5 inline h-3.5 w-3.5" />
+            <Settings className="mr-1.5 inline h-3.5 w-3.5" style={{ color: mutedColor }} />
             Personalizar
           </button>
         </div>
@@ -134,14 +141,14 @@ export function CookieBanner() {
             {/* Essenciais */}
             <div className="flex items-center justify-between py-2.5">
               <div>
-                <span className="text-sm" style={{ color: "#d0d0d0" }}>Cookies Essenciais</span>
-                <p className="text-[11px]" style={{ color: "#888" }}>
+                <span className="text-sm" style={{ color: mutedColor }}>Cookies Essenciais</span>
+                <p className="text-[11px]" style={{ color: mutedColor }}>
                   Necessários para o funcionamento do site (sessão, carrinho, login)
                 </p>
               </div>
               <div
                 className="relative h-[22px] w-[40px] cursor-not-allowed rounded-full opacity-50"
-                style={{ backgroundColor: "#E30613" }}
+                style={{ backgroundColor: accent }}
               >
                 <div className="absolute left-[22px] top-[2px] h-[18px] w-[18px] rounded-full bg-white" />
               </div>
@@ -149,8 +156,8 @@ export function CookieBanner() {
             {/* Analytics */}
             <div className="flex items-center justify-between py-2.5">
               <div>
-                <span className="text-sm" style={{ color: "#d0d0d0" }}>Cookies de Analytics</span>
-                <p className="text-[11px]" style={{ color: "#888" }}>
+                <span className="text-sm" style={{ color: mutedColor }}>Cookies de Analytics</span>
+                <p className="text-[11px]" style={{ color: mutedColor }}>
                   Estatísticas de uso para melhorar o site
                 </p>
               </div>
@@ -159,7 +166,7 @@ export function CookieBanner() {
                 className={`relative h-[22px] w-[40px] rounded-full transition-colors ${
                   analytics ? "" : "bg-white/10"
                 }`}
-                style={analytics ? { backgroundColor: "#E30613" } : {}}
+                style={analytics ? { backgroundColor: accent } : {}}
               >
                 <div
                   className={`absolute top-[2px] h-[18px] w-[18px] rounded-full bg-white transition-transform ${
@@ -173,7 +180,10 @@ export function CookieBanner() {
             <button
               onClick={saveCustom}
               className="rounded-lg px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110"
-              style={{ backgroundColor: "#E30613" }}
+              style={{
+                backgroundColor: accent,
+                color: settings?.button_text || "#ffffff",
+              }}
             >
               Salvar Preferências
             </button>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useFloatingWidget } from "@/components/FloatingWidget";
@@ -37,6 +37,7 @@ interface Order {
 
 export default function PedidoConfirmacaoPage() {
   const params = useParams();
+  const router = useRouter();
   const [order, setOrder] = useState<Order | null>(null);
   const [items, setItems] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,16 +47,25 @@ export default function PedidoConfirmacaoPage() {
     const fetchOrder = async () => {
       const id = params.id as string;
 
+      // Verificar autenticação antes de qualquer query (fix IDOR - VULN-001)
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        router.push(`/login?redirect=/pedido/${id}`);
+        return;
+      }
+
+      // Filtrar por user_id para evitar IDOR: usuário só acessa seu próprio pedido
       const { data: orderData, error: orderError } = await supabase
         .from("orders")
-        .select("*")
+        .select("id, status, payment_method, total, created_at")
         .eq("id", id)
+        .eq("user_id", user.id)  // Proteção IDOR: só retorna se o pedido pertence ao usuário
         .single();
 
       if (!orderError && orderData) {
         const { data: itemsData } = await supabase
           .from("order_items")
-          .select("*")
+          .select("id, item_type, item_name, price, quantity, scheduled_date, problem_description")
           .eq("order_id", id);
 
         setOrder({
@@ -70,6 +80,8 @@ export default function PedidoConfirmacaoPage() {
         return;
       }
 
+      // Para service_orders: a RLS do Supabase garante acesso apenas ao dono.
+      // O usuário autenticado só vê service_orders onde é o customer.
       const { data: soData, error: soError } = await supabase
         .from("service_orders")
         .select("*, subscriptions!subscription_id(title, monthly_value, visit_interval)")

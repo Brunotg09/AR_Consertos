@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
 import { Bot, HeadphonesIcon, Loader2, MessageCircle, Send, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 interface Message {
   id?: string;
@@ -199,10 +200,48 @@ export function ChatWidget() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
+  const { settings } = useSeasonalTheme();
+  const primary = settings?.primary_color || "#C9A84C";
+  const accent = settings?.accent_color || "#E30613";
+  const textColor = "var(--brand-text-color)";
+  const mutedColor = "rgba(var(--brand-text-color-rgb), 0.7)";
+
+  /* Converte #RRGGBB -> "r,g,b" para rgba() */
+  function hexToRgb(hex: string) {
+    const h = hex.replace("#", "");
+    const bigint = parseInt(h, 16);
+    return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
+  }
+
   // Scroll to bottom on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Presence tracking: update active_chat_id in profiles for push suppression
+  useEffect(() => {
+    if (!user || !session?.id) return;
+
+    if (open) {
+      supabase.from("profiles").update({ active_chat_id: session.id }).eq("id", user.id).then();
+    } else {
+      supabase.from("profiles").update({ active_chat_id: null }).eq("id", user.id).then();
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        supabase.from("profiles").update({ active_chat_id: null }).eq("id", user.id).then();
+      } else if (open && session?.id) {
+        supabase.from("profiles").update({ active_chat_id: session.id }).eq("id", user.id).then();
+      }
+    };
+
+    window.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("visibilitychange", handleVisibility);
+      supabase.from("profiles").update({ active_chat_id: null }).eq("id", user.id).then();
+    };
+  }, [user, session?.id, open]);
 
   // Subscribe to realtime updates
   const subscribeToSession = useCallback((sessionId: string) => {
@@ -454,6 +493,17 @@ export function ChatWidget() {
       ]);
       if (error) {
         setMessages((prev) => [...prev, { sender: "user", content }]);
+      } else {
+        // Disparar push notification aos administradores se não estiverem na sala
+        fetch("/api/notifications/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sessionId: session.id,
+            sender: "user",
+            content,
+          }),
+        }).catch(() => {});
       }
     } else {
       // Anonymous: add locally only
@@ -519,6 +569,16 @@ export function ChatWidget() {
         { session_id: newSession.id, sender: "bot", content: "Aguardando um atendente humano... Suas mensagens serão salvas e respondidas quando o atendente entrar." },
       ]);
 
+      fetch("/api/notifications/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId: newSession.id,
+          sender: "user",
+          content: "Cliente solicitou atendimento humano no chat",
+        }),
+      }).catch(() => {});
+
       setWaitingAdmin(true);
       return;
     }
@@ -534,6 +594,16 @@ export function ChatWidget() {
     await supabase.from("chat_messages").insert([
       { session_id: session.id, sender: "bot", content: "Aguardando um atendente humano... Suas mensagens serão salvas e respondidas quando o atendente entrar." },
     ]);
+
+    fetch("/api/notifications/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: session.id,
+        sender: "user",
+        content: "Cliente solicitou atendimento humano no chat",
+      }),
+    }).catch(() => {});
 
     setSession((prev) => prev ? { ...prev, status: "aguardando_admin" } : null);
   };
@@ -597,8 +667,8 @@ export function ChatWidget() {
         onClick={() => setOpen(!open)}
         className="fixed bottom-12 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full shadow-lg transition-all duration-300 hover:scale-110"
         style={{
-          background: "linear-gradient(135deg, #E30613 0%, #b91c1c 100%)",
-          boxShadow: "0 4px 20px rgba(227, 6, 19, 0.4)",
+          background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 70%, black) 100%)`,
+          boxShadow: `0 4px 20px rgba(${hexToRgb(accent)},0.4)`,
         }}
         aria-label="Abrir chat"
       >
@@ -612,37 +682,40 @@ export function ChatWidget() {
       {/* Chat window */}
       {open && (
         <div
-          className="fixed bottom-24 right-4 z-50 flex h-[32rem] w-96 flex-col overflow-hidden rounded-2xl border border-white/[0.06] bg-[#111] shadow-2xl sm:right-6"
+          className="fixed bottom-24 right-4 z-50 flex h-[32rem] w-96 flex-col overflow-hidden rounded-2xl border border-white/[0.06] shadow-2xl sm:right-6"
           style={{
+            backgroundColor: "var(--site-card-bg)",
+            color: "var(--site-card-text)",
             backdropFilter: "blur(20px)",
           }}
         >
           {/* Header */}
           <div
             className="flex items-center justify-between border-b border-white/[0.06] p-4"
-            style={{ background: "linear-gradient(135deg, #E30613 0%, #b91c1c 100%)" }}
+            style={{ background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 70%, black) 100%)` }}
           >
             <div className="flex items-center gap-2">
-              <Bot className="h-5 w-5 text-white" />
-              <span className="font-montserrat text-sm font-bold text-white">AR Consertos</span>
+              <Bot className="h-5 w-5" style={{ color: textColor }} />
+              <span className="font-montserrat text-sm font-bold" style={{ color: textColor }}>AR Consertos</span>
             </div>
             {session && (
-              <span className="text-xs text-white/70 capitalize">
+              <span className="text-xs capitalize" style={{ color: mutedColor }}>
                 {session.status === "com_admin" ? "Atendente" : "Assistente"}
               </span>
             )}
           </div>
 
           {/* Messages */}
-          <div className="chat-scroll flex-1 overflow-y-auto p-3" style={{ scrollbarWidth: "thin", scrollbarColor: "#333 #111" }}>
+          <div className="chat-scroll flex-1 overflow-y-auto p-3" style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(var(--brand-text-color-rgb,255,255,255),0.15) transparent" }}>
             {messages.length === 0 && (
               <div className="space-y-2">
-                <p className="text-center text-xs text-white/50">Perguntas frequentes:</p>
+                <p className="text-center text-xs" style={{ color: mutedColor }}>Perguntas frequentes:</p>
                 {QUICK_FAQS.map((faq, i) => (
                   <button
                     key={i}
                     onClick={() => handleFAQClick(faq)}
-                    className="block w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-left text-sm text-white transition-colors hover:bg-white/[0.06]"
+                    className="block w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-left text-sm transition-colors hover:bg-white/[0.06]"
+                    style={{ color: textColor }}
                   >
                     {faq.question}
                   </button>
@@ -658,14 +731,14 @@ export function ChatWidget() {
                 <div
                   className={`max-w-[85%] rounded-2xl px-3 py-2 ${
                     msg.sender === "user"
-                      ? "rounded-br-sm bg-[#E30613] text-white"
+                      ? `rounded-br-sm bg-[${accent}] text-white`
                       : msg.sender === "admin"
-                      ? "rounded-bl-sm bg-[#C9A84C]/20 text-[#C9A84C]"
-                      : "rounded-bl-sm bg-white/[0.06] text-white/90"
+                      ? `rounded-bl-sm bg-[${primary}]/20 text-[${primary}]`
+                      : `rounded-bl-sm bg-white/[0.06] text-[${textColor}]/90`
                   }`}
                 >
                   {msg.sender === "admin" && (
-                    <div className="mb-1 flex items-center gap-1 text-xs font-medium text-[#C9A84C]">
+                    <div className="mb-1 flex items-center gap-1 text-xs font-medium text-[primary]">
                       <HeadphonesIcon className="h-3 w-3" />
                       {adminName}
                     </div>
@@ -677,14 +750,14 @@ export function ChatWidget() {
 
             {loading && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-bl-sm bg-white/[0.06] px-3 py-2 text-white/70">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                <div className="rounded-2xl rounded-bl-sm bg-white/[0.06] px-3 py-2" style={{ color: mutedColor }}>
+                  <Loader2 className="h-4 w-4 animate-spin" style={{ color: textColor }} />
                 </div>
               </div>
             )}
 
             {waitingAdmin && (
-              <div className="rounded-lg bg-[#C9A84C]/10 p-2 text-center text-xs text-[#C9A84C]">
+              <div className="rounded-lg bg-[primary]/10 p-2 text-center text-xs text-[primary]">
                 Aguardando atendente...
               </div>
             )}
@@ -695,17 +768,18 @@ export function ChatWidget() {
           {/* Admin confirmation */}
           {showAdminRequest && !waitingAdmin && (
             <div className="border-t border-white/[0.06] p-3">
-              <p className="mb-2 text-xs text-white/70">Deseja falar com um atendente humano?</p>
+              <p className="mb-2 text-xs" style={{ color: mutedColor }}>Deseja falar com um atendente humano?</p>
               <div className="flex gap-2">
                 <button
                   onClick={() => setShowAdminRequest(false)}
-                  className="flex-1 rounded-lg bg-white/[0.04] px-3 py-1.5 text-xs text-white/70"
+                  className="flex-1 rounded-lg bg-white/[0.04] px-3 py-1.5 text-xs"
+                  style={{ color: mutedColor }}
                 >
                   Não, obrigado
                 </button>
                 <button
                   onClick={() => { setShowAdminRequest(false); setShowAdminButton(true); }}
-                  className="flex-1 rounded-lg bg-[#C9A84C] px-3 py-1.5 text-xs font-medium text-black"
+                  className="flex-1 rounded-lg bg-[primary] px-3 py-1.5 text-xs font-medium text-black"
                 >
                   Sim
                 </button>
@@ -718,7 +792,7 @@ export function ChatWidget() {
             <div className="border-t border-white/[0.06] p-2">
               <button
                 onClick={() => { setShowAdminButton(false); requestAdmin(); }}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#C9A84C]/10 px-3 py-2 text-sm text-[#C9A84C] transition-colors hover:bg-[#C9A84C]/20"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[primary]/10 px-3 py-2 text-sm text-[primary] transition-colors hover:bg-[primary]/20"
               >
                 <HeadphonesIcon className="h-4 w-4" />
                 Falar com atendente
@@ -731,7 +805,7 @@ export function ChatWidget() {
             <div className="border-t border-white/[0.06] p-3">
               <button
                 onClick={resetChat}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#E30613]/20 px-3 py-2.5 text-sm font-medium text-[#E30613] transition-colors hover:bg-[#E30613]/30"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[accent]/20 px-3 py-2.5 text-sm font-medium text-[accent] transition-colors hover:bg-[accent]/30"
               >
                 <MessageCircle className="h-4 w-4" />
                 Iniciar nova conversa
@@ -744,13 +818,14 @@ export function ChatWidget() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Digite sua mensagem..."
-                className="flex-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-sm text-white placeholder:text-white/30 outline-none focus:border-[#E30613]/50"
+                className="flex-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-sm outline-none focus:border-[accent]/50"
                 disabled={loading}
+                style={{ color: textColor }}
               />
               <button
                 type="submit"
                 disabled={!input.trim() || loading}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E30613] text-white transition-colors hover:bg-[#E30613]/80 disabled:opacity-50"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[accent] text-white transition-colors hover:bg-[accent]/80 disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
               </button>

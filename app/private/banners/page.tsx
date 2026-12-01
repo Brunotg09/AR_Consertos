@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useState, useEffect, useCallback } from "react";
 import {
   Plus,
@@ -44,6 +46,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 interface Banner {
   id: number;
@@ -149,6 +152,9 @@ function compressImageToWebP(file: File, maxKB = 200): Promise<File> {
 }
 
 export default function BannersPage() {
+  const { settings } = useSeasonalTheme();
+  const brandAccent = settings?.accent_color || "#E30613";
+  const brandPrimary = settings?.primary_color || "#C9A84C";
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loading, setLoading] = useState(true);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -165,7 +171,7 @@ export default function BannersPage() {
     link: "",
     active: true,
     sort_order: 0,
-    accent_color: "#E30613",
+    accent_color: brandAccent,
     cta_label: "Saiba Mais",
     icon_name: "none" as string,
   });
@@ -198,7 +204,7 @@ export default function BannersPage() {
       link: "",
       active: true,
       sort_order: 0,
-      accent_color: "#E30613",
+      accent_color: brandAccent,
       cta_label: "Saiba Mais",
       icon_name: "none",
     });
@@ -224,7 +230,7 @@ export default function BannersPage() {
       link: banner.link || "",
       active: banner.active,
       sort_order: banner.sort_order,
-      accent_color: banner.accent_color || "#E30613",
+      accent_color: banner.accent_color || brandAccent,
       cta_label: banner.cta_label || "Saiba Mais",
       icon_name: banner.icon_name || "none",
     });
@@ -495,7 +501,8 @@ export default function BannersPage() {
           </Button>
           <Button
             onClick={openCreateDialog}
-            className="rounded-xl bg-[#E30613] text-white hover:bg-[#E30613]/90"
+            className="rounded-xl text-white hover:opacity-90"
+            style={{ backgroundColor: brandAccent }}
           >
             <Plus className="mr-2 h-4 w-4" />
             Novo Banner
@@ -506,7 +513,7 @@ export default function BannersPage() {
       {/* Banners Grid */}
       {loading ? (
         <div className="flex items-center justify-center py-12">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#E30613] border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-t-transparent" style={{ borderColor: brandAccent, borderTopColor: "transparent" }} />
         </div>
       ) : banners.length === 0 ? (
         <div className="rounded-xl border border-white/[0.06] bg-[#0f0f0f] p-12 text-center">
@@ -514,7 +521,7 @@ export default function BannersPage() {
           <p className="mt-4 text-white/50">Nenhum banner cadastrado</p>
           <Button
             onClick={openCreateDialog}
-            className="mt-4 rounded-xl bg-[#E30613] text-white"
+            className="mt-4 rounded-xl text-white" style={{ backgroundColor: brandAccent }}
           >
             <Plus className="mr-2 h-4 w-4" />
             Criar primeiro banner
@@ -534,7 +541,7 @@ export default function BannersPage() {
                 className="w-full overflow-hidden flex items-center justify-center"
                 style={{
                   aspectRatio: "2.4 / 1",
-                  backgroundColor: banner.image_url ? "transparent" : `${banner.accent_color || '#E30613'}15`,
+                  backgroundColor: banner.image_url ? "transparent" : `${banner.accent_color || brandAccent}15`,
                 }}
               >
                 {banner.image_url ? (
@@ -546,7 +553,7 @@ export default function BannersPage() {
                 ) : (
                   <div
                     className="flex h-16 w-16 items-center justify-center rounded-2xl"
-                    style={{ backgroundColor: `${banner.accent_color || '#E30613'}20`, color: banner.accent_color || '#E30613' }}
+                    style={{ backgroundColor: `${banner.accent_color || '#E30613'}20`, color: banner.accent_color || brandAccent }}
                   >
                     <span className="text-3xl font-bold">{(banner.icon_name || 'Wrench')[0]}</span>
                   </div>
@@ -569,7 +576,7 @@ export default function BannersPage() {
                       </p>
                     )}
                     {banner.link && (
-                      <p className="mt-1 text-xs truncate" style={{ color: banner.accent_color || '#E30613' }}>
+                      <p className="mt-1 text-xs truncate" style={{ color: banner.accent_color || brandAccent }}>
                         {banner.link}
                       </p>
                     )}
@@ -629,9 +636,9 @@ export default function BannersPage() {
                 </button>
                 <button
                   onClick={() => openDeleteDialog(banner)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E30613]/20 backdrop-blur-sm transition-colors hover:bg-[#E30613]/30"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg backdrop-blur-sm transition-colors" style={{ backgroundColor: `${brandAccent}20` }}
                 >
-                  <Trash2 className="h-4 w-4 text-[#E30613]" />
+                  <Trash2 className="h-4 w-4" style={{ color: brandAccent }} />
                 </button>
               </div>
             </div>
@@ -674,7 +681,8 @@ export default function BannersPage() {
                   <button
                     type="button"
                     onClick={() => setFormImage("")}
-                    className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg bg-[#E30613]/80 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                    className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg text-white opacity-0 transition-opacity group-hover:opacity-100"
+                    style={{ backgroundColor: `${brandAccent}80` }}
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -685,8 +693,8 @@ export default function BannersPage() {
                 >
                   {uploading ? (
                     <div className="flex flex-col items-center gap-2">
-                      <Loader2 className="h-8 w-8 animate-spin text-[#C9A84C]" />
-                      <span className="text-xs text-[#C9A84C]">Comprimindo e enviando...</span>
+                      <Loader2 className="h-8 w-8 animate-spin" style={{ color: brandPrimary }} />
+                      <span className="text-xs" style={{ color: brandPrimary }}>Comprimindo e enviando...</span>
                     </div>
                   ) : (
                     <>
@@ -848,7 +856,7 @@ export default function BannersPage() {
               <Button
                 type="submit"
                 disabled={saving || (!formImage && formData.icon_name === "none")}
-                className="rounded-xl bg-[#E30613] text-white hover:bg-[#E30613]/90"
+                className="rounded-xl text-white hover:opacity-90" style={{ backgroundColor: brandAccent }}
               >
                 {saving ? "Salvando..." : "Salvar"}
               </Button>
@@ -872,7 +880,7 @@ export default function BannersPage() {
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
-              className="rounded-xl bg-[#E30613] text-white hover:bg-[#E30613]/90"
+              className="rounded-xl text-white hover:opacity-90" style={{ backgroundColor: brandAccent }}
             >
               Excluir
             </AlertDialogAction>
@@ -882,3 +890,7 @@ export default function BannersPage() {
     </div>
   );
 }
+
+
+
+

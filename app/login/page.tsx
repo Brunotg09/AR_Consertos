@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -23,7 +25,10 @@ export default function LoginPage() {
   const searchParams = useSearchParams();
   const rawRedirect = searchParams.get("redirect") || "/";
   const redirectTo =
-    rawRedirect.startsWith("/") && !rawRedirect.includes("://")
+    rawRedirect.startsWith("/") &&
+    !rawRedirect.startsWith("//") &&
+    !rawRedirect.includes("\\") &&
+    !rawRedirect.includes("://")
       ? rawRedirect
       : "/";
   const { trigger } = useFloatingWidget();
@@ -55,11 +60,21 @@ export default function LoginPage() {
       return;
     }
 
-    // Clear 2FA verification on new login
-    await supabase
-      .from("profiles")
-      .update({ two_fa_verified_at: null })
-      .eq("id", signInData.user.id);
+    // Limpa a verificação 2FA da sessão anterior.
+    // IMPORTANTE: falha fechado — sem limpar, `two_fa_verified_at` da
+    // sessão antiga faria o middleware pular o desafio no novo login.
+    // O UPDATE direto em profiles é bloqueado pela trigger de segurança;
+    // a RPC roda como definer e é o caminho autorizado.
+    const { error: reset2FaError } = await supabase.rpc(
+      "reset_my_2fa_verification"
+    );
+
+    if (reset2FaError) {
+      await supabase.auth.signOut();
+      setLoading(false);
+      setError("Não foi possível iniciar a sessão. Tente novamente.");
+      return;
+    }
 
     const { data: profile } = await supabase
       .from("profiles")
@@ -214,3 +229,30 @@ export default function LoginPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

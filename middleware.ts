@@ -63,6 +63,12 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Rotas públicas (home, serviços, produtos, contato, inverter):
+  // Libera direto sem esperar handshake de rede com o Supabase Auth no middleware!
+  if (!needsAuth(pathname)) {
+    return NextResponse.next();
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   try {
@@ -149,40 +155,13 @@ export async function middleware(request: NextRequest) {
     }
 
     // /parceiro → apenas parceiros ativos (ou admin)
+    // Usa RPC is_partner() (SECURITY DEFINER) — consolida a lógica em 1 round-trip
+    // em vez das 3 queries sequenciais anteriores (partners → profiles → user_roles).
     if (matches(pathname, ["/parceiro"])) {
-      let isPartner = false;
+      const { data: isPartner, error: partnerError } = await supabase.rpc("is_partner");
 
-      const { data: partnerRow } = await supabase
-        .from("partners")
-        .select("id, active")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (partnerRow && partnerRow.active !== false) {
-        isPartner = true;
-      } else {
-        const { data: profileRow } = await supabase
-          .from("profiles")
-          .select("partner_id")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (profileRow?.partner_id) {
-          isPartner = true;
-        } else {
-          const { data: roleRow } = await supabase
-            .from("user_roles")
-            .select("role, partner_id")
-            .eq("user_id", user.id)
-            .maybeSingle();
-
-          if (roleRow?.partner_id || roleRow?.role === "admin") {
-            isPartner = true;
-          }
-        }
-      }
-
-      if (!isPartner) {
+      // Fail-CLOSED: erro ou resultado diferente de true → bloqueia.
+      if (partnerError || isPartner !== true) {
         return NextResponse.redirect(new URL("/", request.url));
       }
     }
@@ -197,8 +176,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   // Só roda em rotas de PÁGINA — não em assets estáticos (imagens, vídeos,
-  // sw.js, fontes). Isso evita um round-trip de auth ao Supabase por asset.
+  // sw.js, push-sw.js, fontes). Isso evita um round-trip de auth ao Supabase por asset.
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|api/|sw\\.js|workbox-.*|manifest\\.json|robots\\.txt|sitemap\\.xml|icons/|videos/|screenshots/|logo_.*|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|webm|mp4|woff2?|ttf)$).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|api/|sw\\.js|push-sw\\.js|workbox-.*|manifest\\.json|robots\\.txt|sitemap\\.xml|icons/|videos/|screenshots/|logo_.*|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|webm|mp4|woff2?|ttf)$).*)",
   ],
 };

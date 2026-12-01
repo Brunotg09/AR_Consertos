@@ -3,12 +3,18 @@
 import { useInstallPrompt } from '@/hooks/useInstallPrompt';
 import { useState, useEffect } from 'react';
 import { Download, X, Smartphone } from 'lucide-react';
+import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 
 export function InstallBanner() {
   const { canInstall, isInstalled, install, dismiss } = useInstallPrompt();
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
   const [isInstalling, setIsInstalling] = useState(false);
+  const { settings } = useSeasonalTheme();
+  const primary = settings?.primary_color || "#C9A84C";
+  const accent = settings?.accent_color || "#E30613";
+  const textColor = "var(--brand-text-color)";
+  const mutedColor = "rgba(var(--brand-text-color-rgb), 0.5)";
 
   useEffect(() => {
     if (canInstall && !isInstalled) {
@@ -45,6 +51,9 @@ export function InstallBanner() {
 
   if (!visible || isInstalled) return null;
 
+  const gradientBg = `linear-gradient(135deg, ${primary} 0%, ${accent} 50%, #8B5CF6 100%)`;
+  const gradientBtn = `linear-gradient(135deg, ${primary} 0%, #e6c560 50%, ${primary} 100%)`;
+
   return (
     <div
       className={`fixed bottom-0 left-0 right-0 z-50 pointer-events-none p-3 sm:p-4 ${closing ? 'pwabanner-slide-down' : 'pwabanner-slide-up'}`}
@@ -61,7 +70,7 @@ export function InstallBanner() {
           <div
             className="relative flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-xl sm:h-16 sm:w-16 pwabanner-shake"
             style={{
-              background: 'linear-gradient(135deg, #C9A84C 0%, #E30613 50%, #8B5CF6 100%)',
+              background: gradientBg,
             }}
           >
             <Smartphone className="h-7 w-7 text-white sm:h-8 sm:w-8" />
@@ -73,7 +82,7 @@ export function InstallBanner() {
             <h3
               className="text-sm font-black tracking-tight text-white sm:text-base"
               style={{
-                background: 'linear-gradient(90deg, #C9A84C, #ffffff, #C9A84C)',
+                background: `linear-gradient(90deg, ${primary}, #ffffff, ${primary})`,
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
@@ -81,7 +90,7 @@ export function InstallBanner() {
             >
               INSTALE O APP
             </h3>
-            <p className="mt-0.5 text-[10px] text-white/50 sm:text-xs">
+            <p className="mt-0.5 text-[10px] sm:text-xs" style={{ color: mutedColor }}>
               Acesse rápido pelo seu celular
             </p>
           </div>
@@ -94,9 +103,9 @@ export function InstallBanner() {
               style={{
                 background: isInstalling
                   ? 'linear-gradient(135deg, #666 0%, #888 50%, #666 100%)'
-                  : 'linear-gradient(135deg, #C9A84C 0%, #e6c560 50%, #C9A84C 100%)',
+                  : gradientBtn,
                 backgroundSize: '200% 100%',
-                boxShadow: '0 4px 15px rgba(201,168,76,0.4), inset 0 1px 0 rgba(255,255,255,0.3)',
+                boxShadow: `0 4px 15px rgba(${hexToRgb(primary)},0.4), inset 0 1px 0 rgba(255,255,255,0.3)`,
               }}
             >
               <Download className="h-4 w-4" />
@@ -118,4 +127,11 @@ export function InstallBanner() {
       </div>
     </div>
   );
+}
+
+/* Converte #RRGGBB -> "r,g,b" para rgba() */
+function hexToRgb(hex: string) {
+  const h = hex.replace("#", "");
+  const bigint = parseInt(h, 16);
+  return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
 }

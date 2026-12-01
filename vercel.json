@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/send-audit-emails",
+      "schedule": "15 12 * * 1"
+    }
+  ]
+}

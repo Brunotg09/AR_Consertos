@@ -1,6 +1,5 @@
+import { Mail, MapPin, Phone } from "lucide-react";
 import { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft, Shield, Mail, Phone, MapPin } from "lucide-react";
 
 export const metadata: Metadata = {
   title: 'Política de Privacidade',
@@ -120,18 +119,8 @@ O consentimento é salvo localmente no navegador e pode ser alterado a qualquer 
 
 export default function PoliticaDePrivacidadePage() {
   return (
-    <div className="min-h-screen" style={{ backgroundColor: "#1a1a1a" }}>
+    <div className="min-h-screen" style={{ backgroundColor: "var(--site-bg, #1a1a1a)" }}>
       <div className="mx-auto max-w-[780px] px-4 py-12 sm:px-6 lg:px-8">
-        {/* Back link */}
-        <Link
-          href="/"
-          className="mb-8 inline-flex items-center gap-2 text-sm transition-colors hover:text-white"
-          style={{ color: "#888888" }}
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Voltar para o início
-        </Link>
-
         {/* Header */}
         <div className="mb-10 text-center">
           <div className="mb-4 flex items-center justify-center gap-3">
@@ -142,13 +131,13 @@ export default function PoliticaDePrivacidadePage() {
           <div className="flex flex-wrap items-center justify-center gap-3">
             <span
               className="rounded-full px-3 py-1 text-xs font-medium text-white"
-              style={{ backgroundColor: "#8B5CF6" }}
+              style={{ backgroundColor: "var(--section-inverter-accent, #8B5CF6)" }}
             >
               LGPD — Lei nº 13.709/2018
             </span>
             <span
               className="rounded-full px-3 py-1 text-xs font-medium"
-              style={{ backgroundColor: "#C9A84C20", color: "#C9A84C" }}
+              style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 12%, transparent)", color: "var(--brand-primary, #C9A84C)" }}
             >
               Última atualização: julho de 2026
             </span>
@@ -157,7 +146,7 @@ export default function PoliticaDePrivacidadePage() {
 
         {/* Intro */}
         <div className="mb-8 rounded-xl border border-white/[0.06] bg-[#222222] p-6">
-          <p className="text-sm leading-relaxed" style={{ color: "#d0d0d0" }}>
+          <p className="text-sm leading-relaxed" style={{ color: "var(--site-text-muted, #d0d0d0)" }}>
             A <span className="font-semibold text-white">AR Consertos</span>, com sede em Itabaiana/SE, está comprometida com a proteção dos seus dados pessoais. Esta Política de Privacidade descreve como coletamos, usamos, armazenamos e protegemos as informações dos nossos clientes, em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD — Lei nº 13.709/2018).
           </p>
         </div>
@@ -172,43 +161,43 @@ export default function PoliticaDePrivacidadePage() {
               <div className="mb-3 flex items-center gap-3">
                 <span
                   className="flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold"
-                  style={{ backgroundColor: "#E30613", color: "#fff" }}
+                  style={{ backgroundColor: "var(--site-btn-bg, #E30613)", color: "#fff" }}
                 >
                   {section.number}
                 </span>
-                <h2 className="font-montserrat text-sm font-bold tracking-wide" style={{ color: "#E30613" }}>
+                <h2 className="font-montserrat text-sm font-bold tracking-wide" style={{ color: "var(--brand-accent, #E30613)" }}>
                   {section.title}
                 </h2>
               </div>
               {section.content ? (
                 <div
                   className="whitespace-pre-line text-sm leading-relaxed"
-                  style={{ color: "#a0a0a0" }}
+                  style={{ color: "var(--site-text-muted, #a0a0a0)" }}
                 >
                   {section.content}
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <p className="text-sm leading-relaxed" style={{ color: "#a0a0a0" }}>
+                  <p className="text-sm leading-relaxed" style={{ color: "var(--site-text-muted, #a0a0a0)" }}>
                     Responsável pelo tratamento de dados:
                   </p>
                   <div className="rounded-lg bg-white/[0.02] p-4">
                     <p className="font-medium text-white">Anthony — AR Consertos</p>
-                    <div className="mt-3 space-y-2 text-sm" style={{ color: "#a0a0a0" }}>
+                    <div className="mt-3 space-y-2 text-sm" style={{ color: "var(--site-text-muted, #a0a0a0)" }}>
                       <div className="flex items-center gap-2">
-                        <Mail className="h-4 w-4" style={{ color: "#C9A84C" }} />
+                        <Mail className="h-4 w-4" style={{ color: "var(--site-icon-color, #C9A84C)" }} />
                         <a href="mailto:contato@arconsertos.com.br" className="hover:text-white hover:underline transition-colors">
                           contato@arconsertos.com.br
                         </a>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Phone className="h-4 w-4" style={{ color: "#C9A84C" }} />
+                        <Phone className="h-4 w-4" style={{ color: "var(--site-icon-color, #C9A84C)" }} />
                         <a href="tel:+5579999446596" className="hover:text-white hover:underline transition-colors">
                           (79) 99944-6596
                         </a>
                       </div>
                       <div className="flex items-center gap-2">
-                        <MapPin className="h-4 w-4" style={{ color: "#C9A84C" }} />
+                        <MapPin className="h-4 w-4" style={{ color: "var(--site-icon-color, #C9A84C)" }} />
                         <span>Itabaiana/SE</span>
                       </div>
                     </div>
@@ -217,18 +206,6 @@ export default function PoliticaDePrivacidadePage() {
               )}
             </div>
           ))}
-        </div>
-
-        {/* Footer back link */}
-        <div className="mt-10 text-center">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 rounded-xl border border-white/[0.06] px-6 py-3 text-sm transition-colors hover:bg-white/[0.02]"
-            style={{ color: "#888888" }}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Voltar para o início
-          </Link>
         </div>
       </div>
     </div>

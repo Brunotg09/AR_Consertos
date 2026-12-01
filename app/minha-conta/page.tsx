@@ -1,5 +1,7 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { supabase } from "@/lib/supabase";
 import { useFloatingWidget } from "@/components/FloatingWidget";
 import { compressImageToWebP } from "@/lib/imageUtils";
@@ -322,10 +324,11 @@ export default function MinhaContaPage() {
       return;
     }
 
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ email_2fa_enabled: true })
-      .eq("id", profile!.id);
+    // RPC: o UPDATE direto em profiles (email_2fa_enabled) é bloqueado
+    // pela trigger de segurança para o cliente.
+    const { error: updateError } = await supabase.rpc("set_my_2fa_enabled", {
+      p_enabled: true,
+    });
 
     setTwoFaLoading(false);
 
@@ -381,15 +384,20 @@ export default function MinhaContaPage() {
       return;
     }
 
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ email_2fa_enabled: false })
-      .eq("id", profile!.id);
+    // RPC: desativar exige two_fa_verified_at preenchido no servidor
+    // (sessão que passou pelo desafio) — uma sessão roubada não desliga.
+    const { error: updateError } = await supabase.rpc("set_my_2fa_enabled", {
+      p_enabled: false,
+    });
 
     setTwoFaLoading(false);
 
     if (updateError) {
-      setError("Erro ao desativar 2FA. Tente novamente.");
+      setError(
+        updateError.message?.includes("verificação")
+          ? updateError.message
+          : "Erro ao desativar 2FA. Tente novamente."
+      );
       return;
     }
 
@@ -442,7 +450,7 @@ export default function MinhaContaPage() {
       <div className="mt-8 flex flex-col items-center">
         <div
           className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2"
-          style={{ borderColor: "#C9A84C" }}
+          style={{ borderColor: "var(--brand-primary, #C9A84C)" }}
         >
           {avatarPreview ? (
             <img src={avatarPreview} alt="Avatar" className="h-full w-full object-cover" />
@@ -507,7 +515,7 @@ export default function MinhaContaPage() {
         {/* Address */}
         <div className="rounded-xl border border-white/10 bg-white/[0.02] p-5">
           <div className="flex items-center gap-2">
-            <MapPin className="h-4 w-4" style={{ color: "#C9A84C" }} />
+            <MapPin className="h-4 w-4" style={{ color: "var(--brand-primary, #C9A84C)" }} />
             <span className="text-xs font-medium text-white/70">Endereço</span>
           </div>
           <div className="mt-4 space-y-3">
@@ -589,7 +597,7 @@ export default function MinhaContaPage() {
       {/* 2FA Section */}
       <div className="mt-12 rounded-xl border border-white/10 bg-white/[0.02] p-6">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4" style={{ color: "#C9A84C" }} />
+          <ShieldCheck className="h-4 w-4" style={{ color: "var(--brand-primary, #C9A84C)" }} />
           <h2 className="font-montserrat text-sm font-bold text-white">Autenticação em Duas Etapas (2FA)</h2>
         </div>
         <p className="mt-2 text-xs" style={{ color: "#888888" }}>
@@ -611,7 +619,7 @@ export default function MinhaContaPage() {
 
         {twoFaStep === "verify" ? (
           <div className="mt-4 space-y-3">
-            <p className="text-xs" style={{ color: "#C9A84C" }}>
+            <p className="text-xs" style={{ color: "var(--brand-primary, #C9A84C)" }}>
               {twoFaEnabled
                 ? "Digite o código enviado para confirmar a desativação:"
                 : "Digite o código enviado para confirmar a ativação:"}
@@ -684,7 +692,7 @@ export default function MinhaContaPage() {
       {/* Delete account */}
       <div className="mt-12 rounded-xl border border-red-500/20 bg-red-500/[0.03] p-6">
         <div className="flex items-center gap-2">
-          <Trash2 className="h-4 w-4" style={{ color: "#E30613" }} />
+          <Trash2 className="h-4 w-4" style={{ color: "var(--brand-accent, #E30613)" }} />
           <h2 className="font-montserrat text-sm font-bold text-white">Excluir Conta</h2>
         </div>
         <p className="mt-2 text-xs" style={{ color: "#888888" }}>
@@ -732,3 +740,29 @@ export default function MinhaContaPage() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,35 @@
+# Robots.txt - AR Consertos
+# Gerado automaticamente - não edite manualmente
+
+User-agent: *
+Allow: /
+
+# Disallow private/admin areas
+Disallow: /private/
+Disallow: /api/
+Disallow: /parceiro/
+Disallow: /carrinho/
+Disallow: /checkout/
+Disallow: /minha-conta/
+Disallow: /historico/
+Disallow: /login/
+Disallow: /cadastro/
+Disallow: /recuperar-senha/
+Disallow: /auth/
+Disallow: /_next/
+Disallow: /static/
+Disallow: /*.json$
+Disallow: /*.xml$
+
+# Allow specific API endpoints for SEO
+Allow: /api/sitemap
+Allow: /api/robots
+
+# Crawl-delay for respectful crawling
+Crawl-delay: 10
+
+# Sitemap location
+Sitemap: https://ar-consertos.vercel.app/sitemap.xml
+
+# Host preference
+Host: https://ar-consertos.vercel.app

@@ -37,7 +37,10 @@ interface ServiceOrder {
 export default function ParceiroDashboard() {
   const { partner, loading, error } = usePartner();
   const { offers } = usePartnerOffers();
-  const { notifications, unreadCount } = usePartnerNotifications();
+  const { notifications } = usePartnerNotifications();
+  // Notificações de oferta aparecem na seção "Ofertas Disponíveis" acima,
+  // não em "Últimas Notificações"
+  const recentNotifications = notifications.filter((n) => n.type !== "service_offer");
   const [stats, setStats] = useState<Stats>({
     total: 0,
     pending: 0,
@@ -311,7 +314,7 @@ export default function ParceiroDashboard() {
             </Link>
             <Link href="/parceiro/ofertas" className="flex items-center gap-2 rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-white/70 transition-all hover:bg-white/[0.04]">
               <Bell className="h-4 w-4" />
-              Ofertas {unreadCount > 0 && <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#E30613] px-1.5 text-[10px] font-bold text-white">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+              Ofertas {offers.length > 0 && <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#E30613] px-1.5 text-[10px] font-bold text-white">{offers.length > 9 ? "9+" : offers.length}</span>}
             </Link>
           </div>
         </div>
@@ -334,9 +337,9 @@ export default function ParceiroDashboard() {
         />
         <KpiCard
           icon={<Wallet className="h-5 w-5" />}
-          label="Ganhos totais"
+          label="Valor total a receber"
           value={formatBRL(stats.earnings)}
-          subtitle={`Mês: ${formatBRL(stats.thisMonthEarnings)}`}
+          subtitle={`Este mês: ${formatBRL(stats.thisMonthEarnings)}`}
           trend={trendIcon(stats.thisMonthEarnings, 0)}
         />
         <KpiCard
@@ -407,7 +410,7 @@ export default function ParceiroDashboard() {
             />
             <QuickStat
               icon={<Wallet className="h-5 w-5" />}
-              label="Faturamento do mês"
+              label="Valor a receber este mês"
               value={formatBRL(stats.thisMonthEarnings)}
               iconColor="text-[#22c55e]"
             />
@@ -521,11 +524,11 @@ export default function ParceiroDashboard() {
       </section>
 
       {/* Notificações Recentes */}
-      {notifications.length > 0 && (
+      {recentNotifications.length > 0 && (
         <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-6">
           <h2 className="mb-4 font-bebas text-2xl tracking-wide text-white">Últimas Notificações</h2>
           <ul className="space-y-2">
-            {notifications.slice(0, 5).map((n) => (
+            {recentNotifications.slice(0, 5).map((n) => (
               <li key={n.id} className="rounded-xl border border-white/10 p-4">
                 <div className="flex items-start gap-3">
                   <div className={cn("shrink-0 flex h-8 w-8 items-center justify-center rounded-lg", n.is_read ? "bg-white/5" : "bg-[#E30613]/20")}>

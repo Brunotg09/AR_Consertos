@@ -1,12 +1,15 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Loader2, Users, CheckCircle2, Wallet, Star, AlertTriangle, Pencil, Phone, Settings } from "lucide-react";
+import { Loader2, Users, CheckCircle2, Wallet, Star, AlertTriangle, Pencil, Phone, Settings, RotateCcw, XCircle, Eye, FileText } from "lucide-react";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { formatBRL, PARTNER_CATEGORIES } from "@/lib/partner-utils";
 import { toast } from "sonner";
 import PassarParaParceiroDialog from "@/components/admin/PassarParaParceiroDialog";
+import { downloadServiceOrderOS } from "@/lib/serviceOrderOSClient";
 
 interface RankingRow {
   partner_id: string;
@@ -48,6 +51,24 @@ interface ActiveSO {
   service_type: string | null;
 }
 
+const SO_STATUS_LABEL: Record<string, string> = {
+  offered: "Ofertado",
+  accepted: "Aceito",
+  in_progress: "Em andamento",
+  completed: "Concluído",
+  expired: "Expirado",
+  cancelled: "Cancelado/Arquivado",
+};
+
+const SO_STATUS_BADGE: Record<string, string> = {
+  offered: "bg-[#8B5CF6]/15 text-[#8B5CF6]",
+  accepted: "bg-blue-500/15 text-blue-400",
+  in_progress: "bg-yellow-500/15 text-yellow-400",
+  completed: "bg-[#22c55e]/15 text-[#22c55e]",
+  expired: "bg-white/[0.06] text-white/40",
+  cancelled: "bg-[#E30613]/15 text-[#E30613]",
+};
+
 export default function ParceriasDashboard() {
   const [ranking, setRanking] = useState<RankingRow[]>([]);
   const [partnerCategories, setPartnerCategories] = useState<Record<string, string[]>>({});
@@ -60,6 +81,7 @@ export default function ParceriasDashboard() {
   const [soStatusFilter, setSoStatusFilter] = useState("active");
   const [editingSO, setEditingSO] = useState<{ id: string; total: string } | null>(null);
   const [reofferSO, setReofferSO] = useState<ActiveSO | null>(null);
+  const [generatingOS, setGeneratingOS] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const filteredSOs = activeSOs.filter((so) => {
@@ -126,7 +148,7 @@ export default function ParceriasDashboard() {
             supabase
               .from("service_orders")
               .select("id, status, category, client_name, client_phone, total, commission_value, offer_expires_at, partner_id, accepted_by, order_id, order_item_id")
-              .in("status", ["offered", "accepted", "in_progress", "completed", "expired"])
+              .in("status", ["offered", "accepted", "in_progress", "completed", "expired", "cancelled"])
               .order("created_at", { ascending: false })
               .limit(50),
           8000,
@@ -302,6 +324,14 @@ export default function ParceriasDashboard() {
     fetchData();
   };
 
+  /** Gera (baixa) a OS do serviço — mesmo PDF que o parceiro gera. */
+  const handleGenerateOS = async (serviceOrderId: string) => {
+    setGeneratingOS(serviceOrderId);
+    const { ok, error } = await downloadServiceOrderOS(serviceOrderId);
+    setGeneratingOS(null);
+    if (!ok) toast.error(error || "Não foi possível gerar a OS");
+  };
+
   if (loading) {
     return (
       <div className="flex justify-center py-20">
@@ -340,6 +370,7 @@ export default function ParceriasDashboard() {
             <option value="active">Ativos</option>
             <option value="completed">Concluídos</option>
             <option value="expired">Expirados</option>
+            <option value="cancelled">Cancelados/Arquivados</option>
             <option value="all">Todos</option>
           </select>
         </div>
@@ -347,7 +378,9 @@ export default function ParceriasDashboard() {
           <p className="text-sm text-white/40">
             {soStatusFilter === "active"
               ? "Nenhum serviço ativo. Passe um pedido para um parceiro em /private/pedidos."
-              : "Nenhum serviço neste filtro."}
+              : soStatusFilter === "cancelled"
+                ? "Nenhum serviço cancelado/arquivado."
+                : "Nenhum serviço neste filtro."}
           </p>
         ) : (
           <div className="space-y-3">
@@ -366,6 +399,13 @@ export default function ParceriasDashboard() {
                       {[so.service_type, so.category].filter(Boolean).join(" · ")}
                     </p>
                   </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                      SO_STATUS_BADGE[so.status] || "bg-white/[0.06] text-white/50"
+                    }`}
+                  >
+                    {SO_STATUS_LABEL[so.status] || so.status}
+                  </span>
                 </div>
 
                 {/* Cliente + Parceiro */}
@@ -444,6 +484,31 @@ export default function ParceriasDashboard() {
                       )}
                     </div>
                   )}
+                  {/* Abrir detalhe + Gerar OS */}
+                  {so.status !== "offered" && (so.partner_id || so.accepted_by) && (
+                    <div className="flex items-center gap-1.5">
+                      <Link
+                        href={`/private/parceiros/${so.partner_id || so.accepted_by}/os/${so.id}`}
+                        className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/70 transition-colors hover:border-[#C9A84C]/40 hover:text-[#C9A84C]"
+                        title="Abrir o detalhe da OS"
+                      >
+                        <Eye className="h-3.5 w-3.5" /> Abrir
+                      </Link>
+                      <button
+                        onClick={() => handleGenerateOS(so.id)}
+                        disabled={generatingOS === so.id}
+                        className="flex items-center gap-1.5 rounded-lg bg-[#8B5CF6]/20 px-3 py-1.5 text-xs font-medium text-[#8B5CF6] transition-colors hover:bg-[#8B5CF6]/30 disabled:opacity-50"
+                        title="Gerar a OS (PDF) deste serviço"
+                      >
+                        {generatingOS === so.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <FileText className="h-3.5 w-3.5" />
+                        )}
+                        Gerar OS
+                      </button>
+                    </div>
+                  )}
                   {so.status !== "completed" && so.order_id && so.order_item_id != null && (
                     <button
                       onClick={() => setReofferSO(so)}
@@ -452,6 +517,45 @@ export default function ParceriasDashboard() {
                     >
                       <Settings className="h-3.5 w-3.5" /> Gerenciar Oferta
                     </button>
+                  )}
+                  {/* Novas ações do admin: Devolver / Cancelar */}
+                  {so.status !== "completed" && so.status !== "cancelled" && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={async () => {
+                          if (!confirm("Devolver esta OS para o pool de ofertas? O parceiro atual perderá a OS.")) return;
+                          try {
+                            const res = await fetch(`/api/admin/service-orders/${so.id}/return`, { method: "PUT" });
+                            if (!res.ok) throw new Error("Falha ao devolver");
+                            toast.success("OS devolvida ao pool de ofertas");
+                            await fetchData();
+                          } catch {
+                            toast.error("Falha ao devolver");
+                          }
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-[#EAB308]/40 bg-[#EAB308]/10 px-3 py-1.5 text-xs text-[#EAB308] hover:bg-[#EAB308]/20 transition-colors"
+                        title="Devolver ao Admin / pool de ofertas"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Devolver
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!confirm("Cancelar/Arquivar esta OS permanentemente?")) return;
+                          try {
+                            const res = await fetch(`/api/admin/service-orders/${so.id}/cancel`, { method: "PUT" });
+                            if (!res.ok) throw new Error("Falha ao cancelar");
+                            toast.success("OS cancelada/arquivada");
+                            await fetchData();
+                          } catch {
+                            toast.error("Falha ao cancelar");
+                          }
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-[#E30613]/40 bg-[#E30613]/10 px-3 py-1.5 text-xs text-[#E30613] hover:bg-[#E30613]/20 transition-colors"
+                        title="Cancelar/Arquivar"
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Cancelar
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -653,3 +757,6 @@ function Kpi({ icon, label, value }: { icon: React.ReactNode; label: string; val
     </div>
   );
 }
+
+
+
