@@ -1,6 +1,6 @@
 # Central do Dono / Painel Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Criar uma central exclusiva do proprietário em `/private/painel` para monitorar erros, integrações, financeiro e assinaturas, mantendo valores individuais dos parceiros fora do alcance de administradores comuns.
 
@@ -46,7 +46,7 @@
   - `canAccessOwnerPanel(role: string | null | undefined): boolean`
   - RPC PostgreSQL `public.is_owner(): boolean`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -61,12 +61,12 @@ test("somente role owner acessa a central", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/owner-authz.spec.ts`
 Expected: FAIL because `src/lib/owner-authz.ts` does not exist.
 
-- [ ] **Step 3: Implement `canAccessOwnerPanel`**
+- [x] **Step 3: Implement `canAccessOwnerPanel`**
 
 Create `src/lib/owner-authz.ts` exporting:
 
@@ -76,7 +76,7 @@ export function canAccessOwnerPanel(role: string | null | undefined): boolean;
 
 The function must compare only the database role value `owner`; it must not use email as authorization.
 
-- [ ] **Step 4: Create owner migration**
+- [x] **Step 4: Create owner migration**
 
 Create `supabase/migrations/20261203000000_owner_role.sql` with idempotent SQL that:
 
@@ -86,12 +86,12 @@ Create `supabase/migrations/20261203000000_owner_role.sql` with idempotent SQL t
 4. Grants execute to `authenticated`, `anon` and `service_role`.
 5. Keeps `is_admin()` unchanged.
 
-- [ ] **Step 5: Run test to verify it passes**
+- [x] **Step 5: Run test to verify it passes**
 
 Run: `npm run test:unit -- tests/unit/owner-authz.spec.ts`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/lib/owner-authz.ts tests/unit/owner-authz.spec.ts supabase/migrations/20261203000000_owner_role.sql
@@ -111,7 +111,7 @@ git commit -m "feat: adiciona permissão owner para o painel do proprietário"
 - Produces:
   - `requireOwner(): Promise<{ ok: true; userId: string } | { ok: false; error: NextResponse }>`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Test `requireOwner` with injected Supabase dependencies using a pure helper exported from the same module:
 
@@ -159,12 +159,12 @@ test("falha de auth ou RPC nega com fail-closed", async () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/owner-api.spec.ts`
 Expected: FAIL because `evaluateOwnerAccess` does not exist.
 
-- [ ] **Step 3: Implement `evaluateOwnerAccess` and `requireOwner`**
+- [x] **Step 3: Implement `evaluateOwnerAccess` and `requireOwner`**
 
 In `src/lib/owner-api.ts`, export:
 
@@ -186,12 +186,12 @@ export function requireOwner(): Promise<
 
 `requireOwner` must use the server Supabase client, call `auth.getUser()`, then `requireVerified2FA()`, then RPC `is_owner`, and return `401` for missing session and `403` for pending 2FA, non-owner or RPC failure.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `npm run test:unit -- tests/unit/owner-api.spec.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/owner-api.ts tests/unit/owner-api.spec.ts
@@ -225,7 +225,7 @@ export interface SanitizedSystemEvent {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -261,12 +261,12 @@ test("rejeita valores inválidos com fail-closed", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/system-events.spec.ts`
 Expected: FAIL because `sanitizeSystemEvent` does not exist.
 
-- [ ] **Step 3: Implement sanitizer and recorder**
+- [x] **Step 3: Implement sanitizer and recorder**
 
 In `src/lib/system-events.ts`:
 
@@ -275,12 +275,12 @@ In `src/lib/system-events.ts`:
 - Recursively redact keys matching `/token|authorization|password|secret|api[_-]?key|card|cpf|payload/i`.
 - Truncate context to 20 keys and 10 KB serialized size.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `npm run test:unit -- tests/unit/system-events.spec.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/system-events.ts tests/unit/system-events.spec.ts
@@ -311,7 +311,7 @@ export interface SystemEventRow extends SanitizedSystemEvent {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Test the pure filter builder exported from `system-event-store.ts`:
 
@@ -327,12 +327,12 @@ test("filtros do painel têm limites seguros", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/system-event-store.spec.ts`
 Expected: FAIL because `buildSystemEventFilters` does not exist.
 
-- [ ] **Step 3: Create `system_events` migration**
+- [x] **Step 3: Create `system_events` migration**
 
 Create `supabase/migrations/20261203000001_system_events.sql` with:
 
@@ -350,16 +350,16 @@ Create `supabase/migrations/20261203000001_system_events.sql` with:
 - RLS enabled with select/update policies only for `public.is_owner()`.
 - Index on `(status, created_at desc)` and `(severity, created_at desc)`.
 
-- [ ] **Step 4: Implement store helpers**
+- [x] **Step 4: Implement store helpers**
 
 In `src/lib/system-event-store.ts`, export `recordSystemEvent`, `buildSystemEventFilters`, `listSystemEvents` and `resolveSystemEvent`. Limit `limit` to 100 and use the service-role client only inside the store. `recordSystemEvent` must never throw to the caller.
 
-- [ ] **Step 5: Run test to verify it passes**
+- [x] **Step 5: Run test to verify it passes**
 
 Run: `npm run test:unit -- tests/unit/system-event-store.spec.ts`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add supabase/migrations/20261203000001_system_events.sql src/lib/system-event-store.ts tests/unit/system-event-store.spec.ts
@@ -385,12 +385,12 @@ git commit -m "feat: adiciona eventos locais do sistema com resolução owner-on
   - Env vars `SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`.
   - Integração desativada quando `SENTRY_DSN` não estiver configurada.
 
-- [ ] **Step 1: Install Sentry SDK**
+- [x] **Step 1: Install Sentry SDK**
 
 Run: `npm install @sentry/nextjs`
 Expected: package added without changing unrelated dependencies.
 
-- [ ] **Step 2: Add server-safe Sentry configuration**
+- [x] **Step 2: Add server-safe Sentry configuration**
 
 Create `sentry.client.config.ts` and `sentry.server.config.ts` using `Sentry.init` with:
 
@@ -400,21 +400,21 @@ Create `sentry.client.config.ts` and `sentry.server.config.ts` using `Sentry.ini
 - `sendDefaultPii: false`
 - no beforeBreadcrumb that logs request bodies.
 
-- [ ] **Step 3: Initialize Sentry in instrumentation**
+- [x] **Step 3: Initialize Sentry in instrumentation**
 
 Create `instrumentation.ts` exporting `register()` that imports the appropriate Sentry configuration only when `SENTRY_DSN` exists.
 
-- [ ] **Step 4: Configure Next.js wrapper**
+- [x] **Step 4: Configure Next.js wrapper**
 
 Modify `next.config.js` to wrap the exported config with `withSentryConfig` only when `SENTRY_DSN` exists. Disable source-map upload unless `SENTRY_AUTH_TOKEN` exists.
 
 Also add the Sentry ingestion host parsed from `SENTRY_DSN` to the production CSP `connect-src` so browser errors can be sent.
 
-- [ ] **Step 5: Document environment variables**
+- [x] **Step 5: Document environment variables**
 
 Add the four Sentry variables to `.env.example` with empty values and comments explaining that the free Developer plan has a 30-day retention limit.
 
-- [ ] **Step 6: Run verification**
+- [x] **Step 6: Run verification**
 
 Run: `npm run typecheck`
 Expected: PASS.
@@ -422,7 +422,7 @@ Expected: PASS.
 Run: `npm run test:unit -- tests/unit/owner-api.spec.ts`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add package.json package-lock.json sentry.client.config.ts sentry.server.config.ts instrumentation.ts next.config.js .env.example
@@ -477,7 +477,7 @@ export interface GrafanaQueryResult {
 ```
   - Env vars `SENTRY_API_URL`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`, `GRAFANA_CLOUD_URL`, `GRAFANA_CLOUD_OTLP_ENDPOINT`, `GRAFANA_CLOUD_OTLP_USERNAME`, `GRAFANA_CLOUD_OTLP_PASSWORD`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -519,16 +519,16 @@ test("respostas externas são normalizadas sem lançar erro", async () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/grafana-observability.spec.ts`
 Expected: FAIL because functions do not exist.
 
-- [ ] **Step 3: Install OpenTelemetry packages**
+- [x] **Step 3: Install OpenTelemetry packages**
 
 Run: `npm install @opentelemetry/sdk-node @opentelemetry/sdk-logs @opentelemetry/sdk-metrics @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-logs-otlp-http @opentelemetry/exporter-metrics-otlp-http @opentelemetry/resources @opentelemetry/semantic-conventions`
 
-- [ ] **Step 4: Implement Grafana client**
+- [x] **Step 4: Implement Grafana client**
 
 In `src/lib/observability/grafana.ts`, implement `shouldEnableGrafana`, `buildGrafanaAuthHeader`, `initTelemetry`, `sendGrafanaLog` and `sendGrafanaMetric`.
 
@@ -543,15 +543,15 @@ Rules:
 - Never log the password or the generated authorization header.
 - Use only server-side code.
 
-- [ ] **Step 5: Initialize telemetry**
+- [x] **Step 5: Initialize telemetry**
 
 Import `initTelemetry` from `instrumentation.ts` and call it once during server startup.
 
-- [ ] **Step 6: Document environment variables**
+- [x] **Step 6: Document environment variables**
 
 Add the three Grafana variables to `.env.example` and document the free-tier retention of 14 days.
 
-- [ ] **Step 7: Run verification**
+- [x] **Step 7: Run verification**
 
 Run: `npm run test:unit -- tests/unit/grafana-observability.spec.ts`
 Expected: PASS.
@@ -559,7 +559,7 @@ Expected: PASS.
 Run: `npm run typecheck`
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add package.json package-lock.json src/lib/observability/grafana.ts src/lib/observability/sentry-query.ts src/lib/observability/grafana-query.ts src/lib/observability/telemetry.ts instrumentation.ts .env.example tests/unit/grafana-observability.spec.ts
@@ -596,7 +596,7 @@ export interface OwnerFinanceInput {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -623,12 +623,12 @@ test("eventos de outros alvos são ignorados pelo resumo da assinatura", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/owner-finance.spec.ts`
 Expected: FAIL because function does not exist.
 
-- [ ] **Step 3: Implement finance helpers**
+- [x] **Step 3: Implement finance helpers**
 
 In `src/lib/owner-finance.ts`, define:
 
@@ -670,12 +670,12 @@ export interface OwnerFinance {
 
 `buildOwnerFinance` must return partner rows containing `partner_id`, `partner_name`, `plan_name`, `monthly_value`, `status`, `next_period_end`, `approved`, `refunded`, `chargeback` and `net`.
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `npm run test:unit -- tests/unit/owner-finance.spec.ts`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/lib/owner-finance.ts tests/unit/owner-finance.spec.ts
@@ -710,7 +710,7 @@ export interface OwnerHealth {
 }
 ```
 
-- [ ] **Step 1: Create overview route**
+- [x] **Step 1: Create overview route**
 
 `GET /api/admin/owner/overview` must call `requireOwner()` first, then return:
 
@@ -729,11 +729,11 @@ export interface OwnerHealth {
 }
 ```
 
-- [ ] **Step 2: Create finance route**
+- [x] **Step 2: Create finance route**
 
 `GET /api/admin/owner/finance` must validate `period` as `YYYY-MM`, call `requireOwner()`, query `partner_subscriptions`, `partner_plans`, `partners` and `payment_events`, then return `OwnerFinance`.
 
-- [ ] **Step 3: Create health route**
+- [x] **Step 3: Create health route**
 
 `GET /api/admin/owner/health` must call `requireOwner()` and return:
 
@@ -746,17 +746,17 @@ export interface OwnerHealth {
 
 External failures must set `available: false` and return HTTP 200.
 
-- [ ] **Step 4: Create events routes**
+- [x] **Step 4: Create events routes**
 
 `GET /api/admin/owner/events` must call `requireOwner()` and return normalized local events.
 
 `POST /api/admin/owner/events/[id]/resolve` must call `requireOwner()`, validate UUID, resolve the event and return `{ id, status: "resolved" }`.
 
-- [ ] **Step 5: Add route-level tests**
+- [x] **Step 5: Add route-level tests**
 
 Create `tests/unit/owner-api-contract.spec.ts` with pure response-shape assertions for `OwnerFinance`, `OwnerHealth` and `SystemEventRow` using exported TypeScript types and sample fixtures.
 
-- [ ] **Step 6: Run verification**
+- [x] **Step 6: Run verification**
 
 Run: `npm run test:unit -- tests/unit/owner-api-contract.spec.ts`
 Expected: PASS.
@@ -764,7 +764,7 @@ Expected: PASS.
 Run: `npm run typecheck`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add app/api/admin/owner src/lib/owner-api.ts tests/unit/owner-api-contract.spec.ts
@@ -792,31 +792,31 @@ git commit -m "feat: adiciona APIs owner-only do painel"
   - `OwnerEventsPanel({ events, onResolve }: { events: SystemEventRow[]; onResolve: (id: string) => void })`
   - `OwnerIntegrationsPanel({ health }: { health: OwnerHealth })`
 
-- [ ] **Step 1: Create `useOwnerPainel`**
+- [x] **Step 1: Create `useOwnerPainel`**
 
 Fetch overview, finance, health and events in parallel. Preserve partial data when one request fails and expose `refresh()`.
 
-- [ ] **Step 2: Create overview cards**
+- [x] **Step 2: Create overview cards**
 
 Render user, order, partner, product, chat and pending-chat counts using the existing dark card style.
 
-- [ ] **Step 3: Create finance panel**
+- [x] **Step 3: Create finance panel**
 
 Render total revenue, partner rows, plan, monthly value, payment status and net revenue. Add a period selector for the current month and previous month.
 
-- [ ] **Step 4: Create events panel**
+- [x] **Step 4: Create events panel**
 
 Render severity, source, route, date and context summary. Include filters for status and severity and a **Marcar como resolvido** button.
 
-- [ ] **Step 5: Create integrations panel**
+- [x] **Step 5: Create integrations panel**
 
 Render Sentry and Grafana availability, retention labels and recent issues/logs. If unavailable, show a non-blocking warning.
 
-- [ ] **Step 6: Update Painel page**
+- [x] **Step 6: Update Painel page**
 
 Replace the existing stats-only page with the four panels while keeping the existing push test section. Remove the client-side email authorization and use `is_owner` only for UI visibility; all data comes from owner-only APIs.
 
-- [ ] **Step 7: Run verification**
+- [x] **Step 7: Run verification**
 
 Run: `npm run typecheck`
 Expected: PASS.
@@ -827,7 +827,7 @@ Expected: PASS.
 Run: `npm run test:unit`
 Expected: PASS.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/components/admin/owner src/hooks/useOwnerPainel.ts app/private/painel/page.tsx
@@ -850,7 +850,7 @@ git commit -m "feat: transforma o painel na central do proprietário"
   - `getPlanValueVisibility(isOwner: boolean): "visible" | "restricted"`
   - `renderPlanValue(isOwner: boolean, value: number): string`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -867,16 +867,16 @@ test("proprietário vê valor formatado", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/owner-plan-view.spec.ts`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement view helpers**
+- [x] **Step 3: Implement view helpers**
 
 Create `src/lib/owner-plan-view.ts` with the two exported functions.
 
-- [ ] **Step 4: Update partner detail page**
+- [x] **Step 4: Update partner detail page**
 
 In `app/private/parceiros/[id]/page.tsx`:
 
@@ -885,11 +885,11 @@ In `app/private/parceiros/[id]/page.tsx`:
 - Keep plan name, features, current plan and activation buttons visible for all admins.
 - Render `Valor restrito` instead of `price_monthly` or `promo_price` when `isOwner` is false.
 
-- [ ] **Step 5: Update private layout navigation**
+- [x] **Step 5: Update private layout navigation**
 
 In `app/private/layout.tsx`, replace the email-only visibility check for the Painel link with the `is_owner` RPC result. Keep the navigation hidden for non-owners, but rely on APIs for security.
 
-- [ ] **Step 6: Run verification**
+- [x] **Step 6: Run verification**
 
 Run: `npm run test:unit -- tests/unit/owner-plan-view.spec.ts`
 Expected: PASS.
@@ -897,7 +897,7 @@ Expected: PASS.
 Run: `npm run typecheck`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/lib/owner-plan-view.ts tests/unit/owner-plan-view.spec.ts app/private/layout.tsx "app/private/parceiros/[id]/page.tsx"
@@ -920,7 +920,7 @@ git commit -m "fix: oculta valores individuais de planos para administradores"
 - Consumes: `recordSystemEvent` e `sanitizeSystemEvent`.
 - Produces: eventos registrados para webhook, cron, assinatura, push e reembolso.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Test a pure event factory:
 
@@ -941,20 +941,20 @@ test("cria evento com origem, severidade e rota", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/system-event-capture.spec.ts`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `createOperationalEvent`**
+- [x] **Step 3: Implement `createOperationalEvent`**
 
 Add the factory to `src/lib/system-events.ts`. It must sanitize the error message and never include stack traces containing environment values.
 
-- [ ] **Step 4: Instrument critical routes**
+- [x] **Step 4: Instrument critical routes**
 
 In each listed route, record an event in the catch/error path with the appropriate `source`, `route` and `severity`, and call `Sentry.captureException` when `SENTRY_DSN` is configured. Recording must be best-effort and must not change the existing HTTP response.
 
-- [ ] **Step 5: Run verification**
+- [x] **Step 5: Run verification**
 
 Run: `npm run test:unit -- tests/unit/system-event-capture.spec.ts`
 Expected: PASS.
@@ -962,7 +962,7 @@ Expected: PASS.
 Run: `npm run typecheck`
 Expected: PASS.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/lib/system-events.ts app/api/mercadopago/webhook/route.ts app/api/cron/billing-daily/route.ts app/api/partner/plans/subscribe/route.ts app/api/notifications/push-test-admins/route.ts app/api/admin/payments/refund/route.ts tests/unit/system-event-capture.spec.ts
@@ -985,7 +985,7 @@ git commit -m "feat: registra erros dos fluxos críticos no painel"
   - `sendOwnerPushAlert(input: OwnerAlertInput): Promise<number>`
   - Documento de configuração para regras de email no Sentry e no Grafana.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -1004,20 +1004,20 @@ test("payload de alerta não inclui segredos", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `npm run test:unit -- tests/unit/owner-alerts.spec.ts`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement push alert helper**
+- [x] **Step 3: Implement push alert helper**
 
 In `src/lib/observability/alerts.ts`, export `buildOwnerAlertPayload` and `sendOwnerPushAlert`. Send only to users with `user_roles.role = 'owner'`, using the existing `sendPushToUsers`.
 
-- [ ] **Step 4: Add owner alert test endpoint**
+- [x] **Step 4: Add owner alert test endpoint**
 
 Create an owner-only endpoint that sends a test push using `requireOwner()` and returns the number of devices reached.
 
-- [ ] **Step 5: Document email alerts**
+- [x] **Step 5: Document email alerts**
 
 Create `docs/observability-setup.md` with exact manual steps for:
 
@@ -1026,7 +1026,7 @@ Create `docs/observability-setup.md` with exact manual steps for:
 - configuring the free-tier retention expectations;
 - keeping credentials in environment variables.
 
-- [ ] **Step 6: Run verification**
+- [x] **Step 6: Run verification**
 
 Run: `npm run test:unit -- tests/unit/owner-alerts.spec.ts`
 Expected: PASS.
@@ -1034,7 +1034,7 @@ Expected: PASS.
 Run: `npm run typecheck`
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/lib/observability/alerts.ts app/api/admin/owner/alerts docs/observability-setup.md tests/unit/owner-alerts.spec.ts
@@ -1052,12 +1052,12 @@ git commit -m "feat: adiciona alertas push e guia de email para o proprietário"
 - Consumes: todos os tasks anteriores.
 - Produz: evidência de que o plano foi executado.
 
-- [ ] **Step 1: Run full unit suite**
+- [x] **Step 1: Run full unit suite**
 
 Run: `npm run test:unit`
 Expected: PASS.
 
-- [ ] **Step 2: Run typecheck and lint**
+- [x] **Step 2: Run typecheck and lint**
 
 Run: `npm run typecheck`
 Expected: PASS.
@@ -1065,12 +1065,12 @@ Expected: PASS.
 Run: `npm run lint`
 Expected: PASS.
 
-- [ ] **Step 3: Run build with fictitious environment**
+- [x] **Step 3: Run build with fictitious environment**
 
 Run: `NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=test npm run build`
 Expected: PASS.
 
-- [ ] **Step 4: Manual security smoke test**
+- [ ] **Step 4: Manual security smoke test** — pendente: exige as migrations aplicadas e duas contas reais (owner e admin).
 
 Verify with two sessions:
 
@@ -1079,7 +1079,7 @@ Verify with two sessions:
 3. Admin session opens `/private/parceiros/[id]` and can activate plans but sees `Valor restrito`.
 4. Admin session calls `/api/admin/owner/finance` directly and receives HTTP 403.
 
-- [ ] **Step 5: Commit final documentation changes**
+- [x] **Step 5: Commit final documentation changes**
 
 ```bash
 git status --short
