@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { formatBRL, SO_STATUS_LABELS, PAYMENT_STATUS_LABELS, maskCPFDisplay } from "@/lib/partner-utils";
+import { renderPlanValue } from "@/lib/owner-plan-view";
 import { cn as cnUtil } from "@/lib/utils";
 import { downloadServiceOrderOS } from "@/lib/serviceOrderOSClient";
 import { toast } from "sonner";
@@ -114,11 +115,12 @@ export default function ParceiroDetalheAdmin() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [generatingOS, setGeneratingOS] = useState<string | null>(null);
   const [assigningPlan, setAssigningPlan] = useState<string | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!partnerId) return;
     setLoading(true);
-    const [partnerRes, servicesRes, subRes, plansRes] = await Promise.all([
+    const [partnerRes, servicesRes, subRes, plansRes, ownerRes] = await Promise.all([
       withTimeout(
         () => supabase.from("partners").select("*").eq("id", partnerId).maybeSingle<Partner>(),
         5000,
@@ -165,7 +167,13 @@ export default function ParceiroDetalheAdmin() {
         5000,
         null
       ),
+      withTimeout(
+        () => supabase.rpc("is_owner"),
+        5000,
+        { data: false, error: null }
+      ),
     ]);
+    setIsOwner(ownerRes?.data === true);
     setPartner(partnerRes?.data || null);
     setServices(servicesRes?.data || []);
     setSubscription(subRes?.data as Subscription | null);
@@ -399,6 +407,7 @@ export default function ParceiroDetalheAdmin() {
           assigningPlan={assigningPlan}
           setAssigningPlan={setAssigningPlan}
           partnerId={partnerId}
+          isOwner={isOwner}
         />
       )}
     </div>
@@ -411,12 +420,14 @@ function PlanoTab({
   assigningPlan,
   setAssigningPlan,
   partnerId,
+  isOwner,
 }: {
   subscription: Subscription | null;
   plans: Plan[];
   assigningPlan: string | null;
   setAssigningPlan: (slug: string | null) => void;
   partnerId: string;
+  isOwner: boolean;
 }) {
   const currentPlan = subscription?.partner_plans;
   const isPromoActive = subscription?.promo_applied && subscription?.promo_ends_at && new Date(subscription.promo_ends_at) > new Date();
@@ -468,9 +479,12 @@ function PlanoTab({
             <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4">
               <p className="text-xs text-white/40">Valor Mensal</p>
               <p className="font-bebas text-2xl text-white">
-                {isPromoActive && currentPlan?.promo_price
-                  ? `R$ ${currentPlan.promo_price.toFixed(2).replace(".", ",")}`
-                  : `R$ ${currentPlan?.price_monthly.toFixed(2).replace(".", ",")}`}
+                {renderPlanValue(
+                  isOwner,
+                  (isPromoActive && currentPlan?.promo_price
+                    ? currentPlan.promo_price
+                    : currentPlan?.price_monthly) ?? 0
+                )}
               </p>
               {isPromoActive && subscription.promo_ends_at && (
                 <p className="mt-1 text-xs text-white/40">
@@ -532,15 +546,15 @@ function PlanoTab({
                 <div className="space-y-2 text-sm text-white/60 mb-4">
                   <div className="flex items-baseline gap-2">
                     <span className="font-bebas text-2xl text-white">
-                      {plan.price_monthly === 0 ? "Grátis" : `R$ ${plan.price_monthly.toFixed(2).replace(".", ",")}`}
+                      {renderPlanValue(isOwner, plan.price_monthly)}
                     </span>
                     {plan.promo_price && plan.promo_months && (
                       <span className="text-sm text-amber-400">
-                        Promo: R$ ${plan.promo_price.toFixed(2).replace(".", ",")}/mês x {plan.promo_months}
+                        Promo: {renderPlanValue(isOwner, plan.promo_price)}/mês x {plan.promo_months}
                       </span>
                     )}
                   </div>
-                  {plan.price_monthly > 0 && <p className="text-xs text-white/40">/mês</p>}
+                  {isOwner && plan.price_monthly > 0 && <p className="text-xs text-white/40">/mês</p>}
                 </div>
 
                 <div className="space-y-1 text-sm text-white/60 mb-4">

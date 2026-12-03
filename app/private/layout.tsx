@@ -28,9 +28,6 @@ import { useEffect, useState } from "react";
 import NotificationsBell from "@/components/admin/NotificationsBell";
 import { Settings } from "lucide-react";
 
-// Email do super admin (dono do sistema) — único que vê a aba "Painel"
-const SUPER_ADMIN_EMAIL = "bruno2004antoniotg@gmail.com";
-
 const adminNavLinks: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; disabled?: boolean; badge?: boolean; superOnly?: boolean }[] = [
   { href: "/private/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/private/painel", label: "Painel", icon: Settings, superOnly: true },
@@ -126,7 +123,15 @@ export default function PrivateLayout({
         }
 
         setUser(session.user);
-        setIsSuperAdmin(session.user.email?.toLowerCase() === SUPER_ADMIN_EMAIL);
+
+        // Visibilidade da aba Painel vem do papel no banco, não do e-mail.
+        const { data: ownerData } = await withTimeout(
+          () => supabase.rpc("is_owner"),
+          5000,
+          { data: false, error: null }
+        );
+        if (cancelled) return;
+        setIsSuperAdmin(ownerData === true);
 
         const { data: adminData } = await withTimeout(
           () => supabase.from("user_private").select("id").eq("id", session.user.id).maybeSingle(),
