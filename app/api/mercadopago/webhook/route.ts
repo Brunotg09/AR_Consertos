@@ -1,8 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase-admin";
 import { processMercadoPagoWebhook } from "@/lib/mercadopago-webhook-processor";
+import {
+  buildExternalEventKey,
+  mapPaymentStatus,
+  resolveReversalAmount,
+  sanitizePaymentPayload,
+} from "@/lib/payment-event-mapper";
+import { OFFER } from "@/lib/billing-rules";
+import {
+  loadSubscription,
+  makeLifecycleDeps,
+  readFullPrice,
+} from "@/lib/billing-deps";
+import { runPriceTransition, applyChargebackOnSubscription } from "@/lib/subscription-lifecycle";
+import { applyReversalEffect } from "@/lib/payment-effects";
+import { reportOperationalError } from "@/lib/system-event-store";
+import {
+  readLedgerBalance,
+  readPaidBalance,
+  type TargetType,
+} from "@/lib/payment-targets";
 
 type AdminClient = NonNullable<ReturnType<typeof createAdminSupabase>>;
+
+interface WebhookContext {
+  topic: string;
+  action: string | null;
+  notificationId: string | null;
+}
 
 /**
  * POST /api/mercadopago/webhook
@@ -78,8 +104,20 @@ export async function POST(req: NextRequest) {
     },
 
     processEvent: async (resource) => {
+      const context: WebhookContext = {
+        topic: topic ?? "",
+        action,
+        // body.id é o id da NOTIFICAÇÃO quando data.id traz o id do recurso
+        notificationId: body?.data?.id && body?.id != null ? String(body.id) : null,
+      };
+
       if (topic === "payment" || topic === "subscription_authorized_payment") {
-        await handlePaymentResource(admin, resource, String(dataId ?? ""));
+        await handlePaymentResource(admin, resource, String(dataId ?? ""), context);
+        return;
+      }
+
+      if (topic === "chargeback") {
+        await handleChargebackResource(admin, resource, String(dataId ?? ""), context);
         return;
       }
 
@@ -105,117 +143,365 @@ export async function POST(req: NextRequest) {
     logError: (message) => console.error(message),
   });
 
+  if (result.status >= 500) {
+    await reportOperationalError({
+      source: "webhook",
+      route: "/api/mercadopago/webhook",
+      error: new Error("Falha ao processar webhook do Mercado Pago"),
+      context: { topic: topic ?? "unknown", status: result.status },
+    });
+  }
+
   return NextResponse.json(result.body, { status: result.status });
 }
 
 /**
  * Pagamento avulso (PIX/cartão) ou parcela de assinatura.
  *
- * Qualquer falha de RPC PROPAGA exceção: o processador devolve 500 e o
- * evento não é marcado como processado. O crédito em si é idempotente
- * (mp_payment_id), então o reenvio não duplica.
+ * T4: o crédito/débito passa pelo ledger (record_payment_event), que é
+ * idempotente e deriva o saldo — NÃO chamamos mais as RPCs antigas de
+ * crédito no mesmo request (elas ficam para compatibilidade/rollback).
+ * Qualquer falha de RPC propaga exceção: o processador devolve 500 e o
+ * evento não é marcado como processado, então o MP reenvia.
  */
 async function handlePaymentResource(
   admin: AdminClient,
   resource: unknown,
-  resourceId: string
+  resourceId: string,
+  context: WebhookContext
 ) {
   const payment = resource as any;
-  const status = payment?.status ?? "unknown";
-  const amount = Number(payment?.transaction_amount ?? payment?.amount ?? 0);
-  const preapprovalId = payment?.preapproval_id ?? payment?.preapproval?.id ?? "";
+  const status = String(payment?.status ?? "unknown");
+  const refundedAmount = readRefundedAmount(payment);
+  const eventType = mapPaymentStatus(status, { refundedAmount });
+  if (!eventType) return; // status que não altera saldo
+
+  const transactionAmount = Number(payment?.transaction_amount ?? payment?.amount ?? 0);
+  const preapprovalId = String(payment?.preapproval_id ?? payment?.preapproval?.id ?? "");
+  const mpPaymentId = String(payment?.id ?? resourceId);
+
+  const externalEventKey = buildExternalEventKey({
+    notificationId: context.notificationId,
+    resourceId,
+    topic: context.topic,
+    action: context.action,
+    status,
+    amount: transactionAmount,
+    dateLastUpdated: payment?.date_last_updated ?? null,
+  });
+
+  const payload = sanitizePaymentPayload(payment);
+  const refundId = readRefundId(payment);
+
+  const record = async (
+    targetType: TargetType,
+    targetId: string,
+    amount: number,
+    needsReview = false
+  ) => {
+    const { error } = await admin.rpc("record_payment_event", {
+      p_provider: "mercadopago",
+      p_mp_payment_id: mpPaymentId,
+      p_event_type: eventType,
+      p_target_type: targetType,
+      p_target_id: targetId,
+      p_amount: amount,
+      p_external_event_key: externalEventKey,
+      p_refund_id: refundId,
+      p_payload: needsReview ? { ...payload, needs_review: true } : payload,
+    });
+    if (error) throw new Error(error.message);
+  };
 
   // ===== Parcela de assinatura =====
   if (preapprovalId) {
-    const { error } = await admin.rpc("process_mp_payment_webhook", {
-      p_payment_id: String(payment?.id ?? resourceId),
-      p_preapproval_id: String(preapprovalId),
-      p_status: status,
-      p_amount: amount,
-      p_payload: payment,
-    });
+    const { data: sub, error } = await admin
+      .from("partner_subscriptions")
+      .select("id")
+      .eq("mp_preapproval_id", preapprovalId)
+      .maybeSingle();
     if (error) throw new Error(error.message);
-    return;
-  }
+    if (!sub) {
+      console.warn("[MP/webhook] parcela sem assinatura local:", preapprovalId);
+      return;
+    }
 
-  if (status !== "approved" || amount <= 0) return;
+    if (eventType === "approved" || eventType === "rejected") {
+      await record("partner_subscription", sub.id, transactionAmount);
+    } else {
+      // Reversão: valor informado pelo MP, ou — sem amount — o saldo
+      // restante do ledger com flag de revisão (spec 4.6).
+      const ledger = await readLedgerBalance(admin, "partner_subscription", sub.id);
+      const reported = eventType === "refunded" ? refundedAmount : transactionAmount;
+      const { amount, needsReview } = resolveReversalAmount(
+        reported > 0 ? reported : null,
+        ledger.balance
+      );
+      await record("partner_subscription", sub.id, amount, needsReview);
+    }
 
-  // ===== Pagamento avulso =====
-  const meta = (payment?.metadata || {}) as Record<string, unknown>;
-  const paymentMethodId = String(payment?.payment_method_id || "");
-  const isPix = paymentMethodId === "pix";
-  const itemMethod = isPix ? "pix" : "cartao";
-  const soMethod = isPix
-    ? "pix"
-    : String(payment?.payment_type_id || "") === "debit_card"
-      ? "debit_card"
-      : "credit_card";
-  const mpPaymentId = String(payment?.id ?? resourceId);
+    // T6: a 4ª aprovação dispara o PUT de preço NA HORA; falha deixa
+    // price_transition_pending e o cron (T11) repete.
+    if (eventType === "approved") {
+      await maybeTransitionPrice(admin, sub.id);
+    }
 
-  if (meta.type === "order_item" && meta.order_item_id) {
-    const { error } = await admin.rpc("credit_order_item_payment", {
-      p_order_item_id: Number(meta.order_item_id),
-      p_amount: amount,
-      p_method: itemMethod,
-      p_mp_payment_id: mpPaymentId,
-      p_note: "Mercado Pago",
-    });
-    if (error) throw new Error(error.message);
-    return;
-  }
-
-  if (meta.service_order_id || meta.type === "service_order") {
-    const soId = String(meta.service_order_id || payment?.external_reference || "");
-    if (!soId) return;
-
-    const { error } = await admin.rpc("apply_so_payment", {
-      p_service_order_id: soId,
-      p_amount: amount,
-      p_payment_method: soMethod,
-      p_mp_payment_id: mpPaymentId,
-    });
-    if (error) throw new Error(error.message);
-
-    // Notificação e taxa são best-effort: não podem impedir a baixa.
-    await admin.rpc("notify_payment_received", { p_service_order_id: soId });
-    await registerPlatformFee(admin, soId, payment, amount);
-    return;
-  }
-
-  if (meta.type === "order" || meta.order_id) {
-    const orderId = String(meta.order_id || payment?.external_reference || "");
-    if (!orderId) return;
-
-    const { error: orderErr } = await admin
-      .from("orders")
-      .update({ mp_payment_id: mpPaymentId, payment_method: itemMethod })
-      .eq("id", orderId);
-    if (orderErr) throw new Error(orderErr.message);
-
-    const { data: prodItems } = await admin
-      .from("order_items")
-      .select("id, payment_status")
-      .eq("order_id", orderId)
-      .eq("item_type", "produto")
-      .neq("payment_status", "pago");
-
-    for (const it of prodItems || []) {
-      const { error } = await admin.rpc("credit_order_item_payment", {
-        p_order_item_id: it.id,
-        p_amount: amount,
-        p_method: itemMethod,
-        p_mp_payment_id: mpPaymentId,
-        p_note: "Mercado Pago",
-      });
-      if (error) throw new Error(error.message);
+    // T9: chargeback de parcela → Básico + pausa no MP (remota-primeiro).
+    if (eventType === "chargeback") {
+      const snapshot = await loadSubscription(admin, sub.id);
+      if (snapshot) {
+        const outcome = await applyChargebackOnSubscription(
+          snapshot,
+          makeLifecycleDeps(admin)
+        );
+        if (outcome.outcome === "failed") {
+          console.error(
+            "[MP/webhook] chargeback de assinatura sem pausa remota (revisar):",
+            outcome.reason
+          );
+        }
+      }
     }
     return;
   }
 
-  console.warn("[MP/webhook] pagamento aprovado sem referência reconhecida:", {
-    mpPaymentId,
-    externalReference: payment?.external_reference ?? null,
+  // ===== Pagamento avulso =====
+  const meta = (payment?.metadata || {}) as Record<string, unknown>;
+  let targetType: TargetType | null = null;
+  let targetId = "";
+
+  if (meta.type === "order_item" && meta.order_item_id) {
+    targetType = "order_item";
+    targetId = String(meta.order_item_id);
+  } else if (meta.service_order_id || meta.type === "service_order") {
+    targetType = "service_order";
+    targetId = String(meta.service_order_id || payment?.external_reference || "");
+  } else if (meta.type === "order" || meta.order_id) {
+    targetType = "order";
+    targetId = String(meta.order_id || payment?.external_reference || "");
+  }
+
+  // Reembolso/chargeback costuma vir sem metadata: recupera o alvo pela
+  // intenção criada no checkout.
+  if (!targetType || !targetId) {
+    const { data: intent } = await admin
+      .from("payment_intents")
+      .select("target_type, target_id")
+      .eq("mp_payment_id", mpPaymentId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (intent) {
+      targetType = intent.target_type as TargetType;
+      targetId = intent.target_id;
+    }
+  }
+
+  if (!targetType || !targetId) {
+    console.warn("[MP/webhook] evento sem alvo reconhecido:", { mpPaymentId, status });
+    return;
+  }
+
+  if (eventType === "approved" || eventType === "rejected") {
+    await record(targetType, targetId, transactionAmount);
+  } else {
+    const paidBalance = await readPaidBalance(admin, targetType, targetId);
+    const reported = eventType === "refunded" ? refundedAmount : transactionAmount;
+    const { amount, needsReview } = resolveReversalAmount(
+      reported > 0 ? reported : null,
+      paidBalance
+    );
+    await record(targetType, targetId, amount, needsReview);
+  }
+
+  // Pedido: baixa também os itens de produto (antes feito por
+  // credit_order_item_payment). Agora cada item vira evento próprio,
+  // limitado ao restante do item — nada de creditar o total em cada um.
+  if (targetType === "order" && eventType === "approved") {
+    const { data: items, error } = await admin
+      .from("order_items")
+      .select("id, price, quantity, amount_paid")
+      .eq("order_id", targetId)
+      .eq("item_type", "produto")
+      .neq("payment_status", "pago");
+    if (error) throw new Error(error.message);
+
+    for (const item of items || []) {
+      const remaining = Math.max(
+        Number(item.price || 0) * Number(item.quantity || 1) - Number(item.amount_paid || 0),
+        0
+      );
+      if (remaining <= 0) continue;
+      const { error: itemError } = await admin.rpc("record_payment_event", {
+        p_provider: "mercadopago",
+        p_mp_payment_id: mpPaymentId,
+        p_event_type: "approved",
+        p_target_type: "order_item",
+        p_target_id: String(item.id),
+        p_amount: remaining,
+        p_external_event_key: `${externalEventKey}:item:${item.id}`,
+        p_refund_id: null,
+        p_payload: payload,
+      });
+      if (itemError) throw new Error(itemError.message);
+    }
+  }
+
+  // T8/T9: efeito operacional (cancelamento + estoque) apenas se o
+  // pedido/OS não iniciou — idempotente, o ledger já tratou o financeiro.
+  if (eventType === "refunded" || eventType === "chargeback") {
+    const effect = await applyReversalEffect(
+      admin,
+      targetType as "order" | "order_item" | "service_order",
+      targetId,
+      eventType
+    );
+    if (effect.warning) {
+      // Não mascarra o lançamento: avisa para correção manual de estoque.
+      console.error("[MP/webhook] efeito operacional pendente:", effect.warning);
+    }
+  }
+
+  // Notificação e taxa continuam best-effort (não são crédito).
+  if (targetType === "service_order" && eventType === "approved") {
+    await admin.rpc("notify_payment_received", { p_service_order_id: targetId });
+    await registerPlatformFee(admin, targetId, payment, transactionAmount);
+  }
+}
+
+/**
+ * Tópico de disputa/chargeback: o recurso nem sempre traz metadata, então o
+ * alvo vem da intenção registrada no checkout. Sem amount, reverte o saldo
+ * restante e sinaliza revisão manual.
+ */
+async function handleChargebackResource(
+  admin: AdminClient,
+  resource: unknown,
+  resourceId: string,
+  context: WebhookContext
+) {
+  const chargeback = resource as any;
+  const mpPaymentId = String(chargeback?.payment_id ?? chargeback?.payment?.id ?? "");
+  if (!mpPaymentId) {
+    console.warn("[MP/webhook] chargeback sem payment_id:", resourceId);
+    return;
+  }
+
+  const { data: intent } = await admin
+    .from("payment_intents")
+    .select("target_type, target_id")
+    .eq("mp_payment_id", mpPaymentId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!intent) {
+    console.warn("[MP/webhook] chargeback sem alvo local:", mpPaymentId);
+    return;
+  }
+
+  const targetType = intent.target_type as TargetType;
+  const targetId = intent.target_id as string;
+  const paidBalance = await readPaidBalance(admin, targetType, targetId);
+  const reported = Number(chargeback?.amount ?? chargeback?.transaction_amount ?? 0);
+  const { amount, needsReview } = resolveReversalAmount(
+    reported > 0 ? reported : null,
+    paidBalance
+  );
+
+  const { error } = await admin.rpc("record_payment_event", {
+    p_provider: "mercadopago",
+    p_mp_payment_id: mpPaymentId,
+    p_event_type: "chargeback",
+    p_target_type: targetType,
+    p_target_id: targetId,
+    p_amount: amount,
+    p_external_event_key: buildExternalEventKey({
+      notificationId: context.notificationId,
+      resourceId,
+      topic: context.topic,
+      action: context.action,
+      status: "charged_back",
+      amount: reported,
+      dateLastUpdated: chargeback?.date_last_updated ?? chargeback?.date_created ?? null,
+    }),
+    p_refund_id: null,
+    p_payload: {
+      ...sanitizePaymentPayload(chargeback),
+      needs_review: needsReview,
+      chargeback_id: resourceId,
+    },
   });
+  if (error) throw new Error(error.message);
+
+  // T9: efeito por alvo. Assinatura → Básico + pausa remota (remota-
+  // primeiro); pedido/OS → cancela só se não iniciou, com estoque.
+  if (targetType === "partner_subscription") {
+    const snapshot = await loadSubscription(admin, targetId);
+    if (snapshot) {
+      const outcome = await applyChargebackOnSubscription(
+        snapshot,
+        makeLifecycleDeps(admin)
+      );
+      if (outcome.outcome === "failed") {
+        console.error(
+          "[MP/webhook] chargeback de assinatura sem pausa remota (revisar):",
+          outcome.reason
+        );
+      }
+    }
+    return;
+  }
+
+  const effect = await applyReversalEffect(
+    admin,
+    targetType as "order" | "order_item" | "service_order",
+    targetId,
+    "chargeback"
+  );
+  if (effect.warning) {
+    console.error("[MP/webhook] efeito operacional pendente:", effect.warning);
+  }
+}
+
+/** Total reembolsado informado pelo MP (campo direto ou soma dos refunds). */
+function readRefundedAmount(payment: any): number {
+  const direct = Number(payment?.transaction_amount_refunded ?? 0);
+  if (direct > 0) return direct;
+  if (Array.isArray(payment?.refunds)) {
+    return payment.refunds.reduce((s: number, r: any) => s + Number(r?.amount || 0), 0);
+  }
+  return 0;
+}
+
+function readRefundId(payment: any): string | null {
+  if (Array.isArray(payment?.refunds) && payment.refunds[0]?.id != null) {
+    return String(payment.refunds[0].id);
+  }
+  return null;
+}
+
+/**
+ * T6: tenta o PUT de preço logo após a aprovação que completou a 4ª
+ * parcela. Best-effort de propósito: falha deixa `price_transition_pending`
+ * e o cron diário (T11) repete — o valor local não muda sem confirmação.
+ */
+async function maybeTransitionPrice(admin: AdminClient, subId: string): Promise<void> {
+  try {
+    const snapshot = await loadSubscription(admin, subId);
+    if (!snapshot) return;
+    const fullPrice = await readFullPrice(admin, snapshot.plan_id, OFFER.fullPrice);
+    const outcome = await runPriceTransition(
+      snapshot,
+      fullPrice,
+      makeLifecycleDeps(admin)
+    );
+    if (outcome.outcome !== "skipped") {
+      console.info("[MP/webhook] transição de preço:", JSON.stringify(outcome));
+    }
+  } catch (err) {
+    console.warn("[MP/webhook] transição de preço não concluída (cron repete):", err);
+  }
 }
 
 /**

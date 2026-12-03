@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase-server";
 import { sendPushToUsers } from "@/lib/push-server";
 import { pushTemplates } from "@/lib/push-templates";
+import { reportOperationalError } from "@/lib/system-event-store";
 
 /**
  * POST /api/notifications/push-test-admins
@@ -199,6 +200,11 @@ export async function POST(req: Request) {
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Erro interno";
     console.error("push-test-admins error:", msg);
+    await reportOperationalError({
+      source: "push",
+      route: "/api/notifications/push-test-admins",
+      error,
+    });
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

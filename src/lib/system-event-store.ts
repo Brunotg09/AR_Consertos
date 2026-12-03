@@ -1,5 +1,9 @@
 import { createAdminSupabase } from "@/lib/supabase-admin";
-import type { SanitizedSystemEvent } from "@/lib/system-events";
+import {
+  createOperationalEvent,
+  type OperationalEventInput,
+  type SanitizedSystemEvent,
+} from "@/lib/system-events";
 
 /**
  * Persistência dos eventos locais da central do proprietário.
@@ -131,4 +135,33 @@ export async function resolveSystemEvent(
 
   if (error || !data || data.length === 0) return false;
   return true;
+}
+
+/**
+ * Reporta um erro operacional para o Painel, Sentry e Grafana.
+ * Best-effort: nunca lança e nunca altera a resposta da rota chamadora.
+ */
+export async function reportOperationalError(input: OperationalEventInput): Promise<void> {
+  try {
+    const event = createOperationalEvent(input);
+    await recordSystemEvent(event);
+
+    try {
+      const { sendGrafanaLog } = await import("@/lib/observability/telemetry");
+      await sendGrafanaLog(event);
+    } catch {
+      // Grafana indisponível não afeta o fluxo principal.
+    }
+
+    if (process.env.SENTRY_DSN) {
+      try {
+        const Sentry = await import("@sentry/nextjs");
+        Sentry.captureException(input.error);
+      } catch {
+        // Sentry indisponível não afeta o fluxo principal.
+      }
+    }
+  } catch {
+    // Telemetria nunca pode derrubar a operação.
+  }
 }

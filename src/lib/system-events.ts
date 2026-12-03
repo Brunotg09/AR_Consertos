@@ -103,3 +103,35 @@ export function sanitizeSystemEvent(input: unknown): SanitizedSystemEvent {
   }
   return sanitized;
 }
+
+export interface OperationalEventInput {
+  source: SystemEventSource;
+  route: string;
+  error: unknown;
+  severity?: SystemEventSeverity;
+  context?: Record<string, unknown>;
+}
+
+/**
+ * Converte um erro capturado em evento sanitizado. Usa apenas a mensagem —
+ * nunca a stack, que pode conter valores de ambiente.
+ */
+export function createOperationalEvent(input: OperationalEventInput): SanitizedSystemEvent {
+  let message = "Erro operacional";
+  if (input.error instanceof Error) {
+    message = input.error.message || message;
+  } else if (typeof input.error === "string") {
+    message = input.error || message;
+  } else if (isRecord(input.error) && typeof input.error.message === "string") {
+    message = input.error.message || message;
+  }
+
+  return sanitizeSystemEvent({
+    source: input.source,
+    severity: input.severity ?? "error",
+    message,
+    route: input.route,
+    context: input.context,
+    occurredAt: new Date().toISOString(),
+  });
+}
