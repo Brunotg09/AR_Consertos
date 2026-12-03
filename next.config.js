@@ -1,3 +1,10 @@
+const { withSentryConfig } = require('@sentry/nextjs');
+
+// Host de ingestão do Sentry para o CSP (apenas quando configurado).
+const sentryConnectSrc = process.env.SENTRY_DSN
+  ? ` https://${new URL(process.env.SENTRY_DSN).host}`
+  : '';
+
 const withPWA = require('next-pwa')({
   dest: 'public',
   register: true,
@@ -85,6 +92,8 @@ const nextConfig = {
       'lucide-react',
       '@radix-ui/react-icons',
     ],
+    // Necessário no Next 14 para carregar instrumentation.ts (Sentry).
+    instrumentationHook: true,
   },
   webpack: (config) => {
     config.ignoreWarnings = [
@@ -104,7 +113,7 @@ const nextConfig = {
       securityHeaders.push(
         { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-        { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.mercadopago.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://www.google-analytics.com https://*.google-analytics.com; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.mercadopago.com https://*.mercadopago.com https://*.google-analytics.com https://www.googletagmanager.com; frame-src 'self' https://*.mercadopago.com https://sdk.mercadopago.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://*.mercadopago.com; upgrade-insecure-requests;" },
+        { key: 'Content-Security-Policy', value: `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://sdk.mercadopago.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://www.google-analytics.com https://*.google-analytics.com; media-src 'self' blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.mercadopago.com https://*.mercadopago.com https://*.google-analytics.com https://www.googletagmanager.com${sentryConnectSrc}; frame-src 'self' https://*.mercadopago.com https://sdk.mercadopago.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self' https://*.mercadopago.com; upgrade-insecure-requests;` },
       );
     }
 
@@ -120,4 +129,17 @@ const nextConfig = {
   },
 };
 
-module.exports = process.env.NODE_ENV === "production" ? withPWA(nextConfig) : nextConfig;
+// Sentry: aplicado apenas quando SENTRY_DSN existe; upload de source maps
+// só quando SENTRY_AUTH_TOKEN também existe.
+const nextConfigWithSentry = process.env.SENTRY_DSN
+  ? withSentryConfig(nextConfig, {
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      silent: !process.env.SENTRY_AUTH_TOKEN,
+      disableServerWebpackPlugin: !process.env.SENTRY_AUTH_TOKEN,
+      disableClientWebpackPlugin: !process.env.SENTRY_AUTH_TOKEN,
+      hideSourceMaps: true,
+    })
+  : nextConfig;
+
+module.exports = process.env.NODE_ENV === "production" ? withPWA(nextConfigWithSentry) : nextConfigWithSentry;
