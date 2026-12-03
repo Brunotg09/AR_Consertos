@@ -8,8 +8,10 @@ Os administradores continuam podendo acessar os parceiros, ver seus planos e ati
 
 ## Decisões
 
-- Infraestrutura completa: **Grafana Cloud + Sentry**.
-- Retenção de logs, erros e eventos: **60 dias**.
+- Infraestrutura: **Grafana Cloud + Sentry, nos planos gratuitos**.
+- Sem servidor dedicado: **Vercel + Supabase + Sentry Cloud + Grafana Cloud**.
+- Retenção disponível: **30 dias para erros do Sentry** e **14 dias para logs e métricas do Grafana**.
+- Não será criada uma cópia adicional de 60 dias no Supabase nesta versão.
 - Alertas de falhas graves: **push + email**.
 - Escopo de gerenciamento: **monitorar e corrigir**. O Painel reúne diagnósticos e atalhos para as ações já existentes; não substitui todas as telas administrativas.
 - Os valores dos parceiros não devem aparecer na consulta comum de administradores, nem apenas serem ocultados por CSS.
@@ -154,4 +156,5 @@ As consultas administrativas comuns não devem retornar esses valores individuai
 - Substituir todas as telas administrativas.
 - Criar um Datadog/Grafana auto-hospedado.
 - Alterar o valor dos planos pelo Painel sem usar os fluxos existentes.
-- Retenção superior a 60 dias.
+- Histórico além da retenção dos planos gratuitos (14 dias no Grafana e 30 dias no Sentry).
+- Servidor dedicado ou infraestrutura auto-hospedada.
