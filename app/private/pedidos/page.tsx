@@ -91,6 +91,7 @@ import {
 import { useServices } from "@/hooks/useServices";
 import { generateOSPDF, generateSingleItemOSPDF, PDFCliente, PDFOrder, PDFOrderItem } from "@/lib/generateOSPDF";
 import PassarParaParceiroDialog from "@/components/admin/PassarParaParceiroDialog";
+import RefundPaymentButton from "@/components/admin/RefundPaymentButton";
 import EquipeValoresSection from "@/components/EquipeValoresSection";
 import { mapServiceToPartnerCategory } from "@/lib/partner-utils";
 
@@ -1968,6 +1969,23 @@ export default function PedidosPage() {
                       >
                         {agendamentoData ? "Editar" : "Agendar"}
                       </button>
+                    </div>
+
+                    {/* Reembolso (T8): remote-first, o saldo só muda após o MP */}
+                    <div className="mb-4 flex items-center justify-between rounded-lg bg-white/[0.02] p-3">
+                      <span className="text-sm text-white/60">
+                        Pago: {formatCurrency(paymentSummary.totalPago)}
+                        {paymentSummary.totalPendente > 0 &&
+                          ` · Pendente: ${formatCurrency(paymentSummary.totalPendente)}`}
+                      </span>
+                      <RefundPaymentButton
+                        targetType="order"
+                        targetId={order.id}
+                        maxAmount={paymentSummary.totalPago}
+                        onRefunded={() => {
+                          void fetchOrders();
+                        }}
+                      />
                     </div>
 
                     {/* Items */}

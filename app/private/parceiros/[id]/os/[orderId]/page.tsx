@@ -27,6 +27,7 @@ import { downloadServiceOrderOS } from "@/lib/serviceOrderOSClient";
 import { formatBRL, PAYMENT_STATUS_LABELS } from "@/lib/partner-utils";
 import EquipeValoresSection from "@/components/EquipeValoresSection";
 import ServicePaymentDialog from "@/components/ServicePaymentDialog";
+import RefundPaymentButton from "@/components/admin/RefundPaymentButton";
 
 interface ServiceOrder {
   id: string;
@@ -520,6 +521,15 @@ export default function PartnerOSPage() {
               <CreditCard className="mr-2 h-4 w-4" />
               Cobrar / Pagamento
             </Button>
+            {/* Reembolso (T8): MP primeiro, efeito local idempotente */}
+            <RefundPaymentButton
+              targetType="service_order"
+              targetId={orderId}
+              maxAmount={Number((order as any).amount_paid) || 0}
+              onRefunded={() => {
+                void fetchOrder();
+              }}
+            />
             <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium ${statusConfig.bg} ${statusConfig.color}`}>
               <StatusIcon className="h-4 w-4" />
               {statusConfig.label}

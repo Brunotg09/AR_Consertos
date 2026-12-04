@@ -26,6 +26,8 @@ const ROUTES: Record<string, TopicRoute> = {
   preapproval: (id) => `/v1/preapprovals/${id}`,
   subscription_preapproval: (id) => `/v1/preapprovals/${id}`,
   subscription_authorized_payment: (id) => `/authorized_payments/${id}`,
+  // disputa/chargeback (T4): o evento vira event_type='chargeback' no ledger
+  chargeback: (id) => `/v1/chargebacks/${id}`,
 };
 
 /**
