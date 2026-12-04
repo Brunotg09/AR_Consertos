@@ -2,7 +2,7 @@
 
 > Documento de acompanhamento do que **falta fazer** para colocar em produção,
 > melhorar o SEO e implementar as regras de negócio.
-> **Atualizado em:** 30/11/2026
+> **Atualizado em:** 01/12/2026
 
 ---
 
@@ -86,12 +86,65 @@ do PostgREST).
 - Melhoria futura: apagar subscriptions cujo endpoint expirou (erro 404/410
   no envio) para não acumular lixo por aparelho.
 
+### 💳 Plano de regras de pagamento (T1–T12) — ✅ CONCLUÍDO em 01/12
+
+Plano: `docs/superpowers/plans/2026-11-30-pagamentos-regras-negocio.md`.
+**Sem commit/push e sem aplicação de SQL pelo agente** (a aplicação é manual).
+
+**Verificações:** encoding ✅ · lint ✅ (0 erros) · typecheck ✅ ·
+**262 testes unitários** ✅ · build ✅ (env fictício) · pgTAP ⏸ (Docker parado).
+
+- [x] **T1** regras puras: `src/lib/billing-rules.ts` + 28 testes
+      (`tests/unit/billing-rules.spec.ts`).
+- [x] **T2** SQL: `supabase/migrations/20261201021526_pagamentos_regras_negocio.sql`
+      (ledger `payment_events`, colunas de assinatura, índices, backfill).
+- [x] **T3** RPC: `supabase/migrations/20261201144125_payment_event_rpc.sql`
+      (`record_payment_event`) + pgTAP `supabase/tests/pagamentos_regras_negocio_test.sql`
+      (26 asserções) — editada no T4 com guarda anti-dupla-contagem de `approved`
+      por `(target, mp_payment_id)`.
+- [x] **T4** webhook passa a usar o ledger como única fonte: mapper puro
+      (`src/lib/payment-event-mapper.ts`), rota reescrita, tópico `chargeback`.
+- [x] **T5** subscribe remote-first + oferta: `src/lib/partner-subscription-offer.ts`,
+      rota de subscribe reescrita (cancela no MP antes de gravar local; conflito
+      409 se já há assinatura em andamento).
+- [x] **T6** transição de preço na 4ª aprovação: `src/lib/mercadopago.ts`
+      (`updatePreapprovalPrice`) + `runPriceTransition` no webhook/cron.
+- [x] **T7** inadimplência: carência de 7 dias sem prorrogação, downgrade
+      remota-primeiro (`runGraceExpiry`), reativação só dentro da carência
+      (regra também na RPC T3).
+- [x] **T8** reembolso admin: `src/lib/refund-payment.ts` +
+      `app/api/admin/payments/refund/route.ts` + `RefundPaymentButton` montado
+      em `/private/pedidos` e na OS admin.
+- [x] **T9** chargeback: downgrade da assinatura + efeito por alvo
+      (`src/lib/payment-effects.ts`: cancela só se não iniciou, estoque 1×).
+- [x] **T10** cortesia com `expires_at` (sem data nunca vence) sem consumir
+      `launch_offer_used_at`.
+- [x] **T11** cron diário único: `src/lib/billing-cron.ts` +
+      `app/api/cron/billing-daily/route.ts` + `vercel.json`
+      (`0 3 * * *`, `CRON_SECRET`).
+- [x] **T12** validação e docs: `docs/HOMOLOGACAO.md` §8 (ordem de aplicação),
+      `docs/HOMOLOGACAO_RESULTADOS.md` §6, este checklist.
+
+- [ ] **Aplicar em homologação, NESTA ORDEM** (idempotentes; a aplicação é sua):
+      1. `20261201021526_pagamentos_regras_negocio.sql` (T2 — aborta listando
+         IDs se houver mais de uma assinatura vigente por parceiro);
+      2. `20261201144125_payment_event_rpc.sql` (T3);
+      3. `20261201173000_preapproval_ativacao_carencia.sql` (T5/T7/T10).
+      Roteiro + smoke checks: `docs/HOMOLOGACAO.md` §8.
+- [ ] **pgTAP pendente de Docker:** `supabase test db` com
+      `homologacao_segura_test.sql` (47 asserções) e
+      `pagamentos_regras_negocio_test.sql` (26 asserções).
+- [ ] Depois de aplicar: re-rodar `node scripts/debug/schema-audit.mjs`
+      (as entradas novas de `partner_subscriptions` devem sumir).
+
 ### Continua bloqueando o go-live
 
 - [x] **Aplicar a migration** de homologação (aplicada em 30/11; confirmada pela guarda `P0001` que ela criou no banco).
-- [ ] **Rodar os 47 testes pgTAP** (Docker parado — única pendência da homologação).
-- [ ] **Reembolso / chargeback / inadimplência** — spec aprovada (`docs/superpowers/specs/2026-11-30-pagamentos-regras-negocio-design.md`), plano pronto; falta implementar (T1–T12).
-- [ ] **Regra de trial e transição promocional** — mesma spec/plano acima.
+- [ ] **Rodar os 47 + 26 testes pgTAP** (Docker parado — única pendência da homologação).
+- [x] **Reembolso / chargeback / inadimplência** — implementados em 01/12 (T7–T9); faltam aplicar os SQLs e o smoke check.
+- [x] **Regra de trial e transição promocional** — implementadas em 01/12 (T5/T6); faltam aplicar os SQLs e o smoke check.
+- [ ] **Aplicar as 3 migrations de pagamentos** (ordem no `docs/HOMOLOGACAO.md` §8) + smoke checks.
+- [ ] **Cron na Vercel:** confirmar `CRON_SECRET` setado (o cron `/api/cron/billing-daily` retorna 401 sem ele).
 - [ ] Rate limit distribuído (hoje em memória por instância).
 - [ ] E2E de pagamento em banco de homologação.
 

@@ -181,3 +181,62 @@ SELECT pg_get_functiondef('public.get_service_net_total(uuid)'::regprocedure);
 
 **Rollback:** reaplicar a seção 3 do arquivo principal
 (`20261130043404_homologacao_segura.sql`, linhas 95–137).
+
+---
+
+## 8. Regras de pagamento (T1–T12) — ordem de aplicação dos SQLs novos
+
+Spec: `docs/superpowers/specs/2026-11-30-pagamentos-regras-negocio-design.md` ·
+Plano: `docs/superpowers/plans/2026-11-30-pagamentos-regras-negocio.md`.
+
+**Nenhuma destas três foi aplicada ainda.** São idempotentes e vão **nesta
+ordem exata** (cada uma depende da anterior), no SQL Editor ou `psql`:
+
+| # | Arquivo | O que faz |
+| --- | --- | --- |
+| 1 | `20261130043404_homologacao_segura.sql` | já aplicada em 30/11 (contexto) |
+| 2 | `20261130222850_fix_get_service_net_total_service_role.sql` + `20261130230645_partner_subscriptions_started_expires.sql` | já aplicadas (contexto) |
+| **3** | **`20261201021526_pagamentos_regras_negocio.sql`** (T2) | ledger `payment_events`, colunas de assinatura (`grace_ends_at`, `promo_payments_count`, `mp_transaction_amount`, `trial_ends_at`…), índices, backfill. **Aborta listando IDs** se houver mais de uma assinatura vigente por parceiro — resolver na mão antes de seguir |
+| **4** | **`20261201144125_payment_event_rpc.sql`** (T3 + guarda do T4) | RPC `record_payment_event`: saldo derivado do ledger, idempotência por `external_event_key`/`refund_id`, guarda anti-dupla-contagem de `approved` por `(target, mp_payment_id)`, promoção/carência/transição de preço, reativação só dentro da carência |
+| **5** | **`20261201173000_preapproval_ativacao_carencia.sql`** (T5/T7/T10) | `process_mp_preapproval_webhook`: `authorized` grava `launch_offer_used_at` + inicia promoção; `paused`/`rejected` abre carência de 7 dias (primeira data-limite preservada, sem reverter downgrade deliberado). `admin_cancel_partner_subscription` e `admin_set_partner_plan` cancelam **toda** assinatura vigente (o índice parcial da T2 rejeita INSERT com outra vigente). Grants: a RPC de webhook passa a ser só `service_role` |
+
+**Smoke checks após aplicar:**
+
+```sql
+-- T2: índices e colunas existem
+SELECT indexname FROM pg_indexes WHERE tablename = 'payment_events';
+-- esperado: ux_payment_events_external_key, ux_payment_events_refund_id
+SELECT column_name FROM information_schema.columns
+ WHERE table_name = 'partner_subscriptions'
+   AND column_name IN ('grace_ends_at','promo_payments_count',
+                       'price_transition_pending','mp_transaction_amount','trial_ends_at');
+
+-- T3: a RPC existe e é a nova (guarda de reativação + dedupe de approved)
+SELECT pg_get_functiondef('public.record_payment_event(text,text,text,text,text,text,numeric,text,text,jsonb)'::regprocedure);
+
+-- T5/T7: webhook de preapproval é só service_role e tem a guarda de carência
+SELECT pg_get_functiondef('public.process_mp_preapproval_webhook(text,text,jsonb)'::regprocedure);
+-- esperado: 'grace_ends_at' com COALESCE + status guardado em ('pending','active','grace_period')
+SELECT grantee, privilege_type FROM information_schema.routine_grants
+ WHERE routine_name = 'process_mp_preapproval_webhook';
+-- esperado: só service_role (sem anon/authenticated)
+```
+
+**Smoke de comportamento (homologação):**
+
+1. Webhook `payment approved` de parcela → `promo_payments_count` sobe **1 vez**
+   mesmo com reenvio da mesma notificação (ledger deduplica).
+2. 4ª aprovação → `price_transition_pending = true` e o webhook tenta o PUT de
+   preço (log `[MP/webhook] transição de preço`); falha simulada → flag
+   permanece e o cron repete.
+3. Preapproval `paused` → `grace_period` com `grace_ends_at = hoje + 7 dias`;
+   um segundo `paused` **não** prorroga a data.
+4. Pagamento aprovado fora da carência (`grace_ends_at` vencido) → **não**
+   reativa (só o ledger é creditado).
+5. Reembolso admin maior que o saldo → 400 sem tocar MP; MP fora do ar → 502
+   sem escrita local.
+6. `GET /api/cron/billing-daily` sem `CRON_SECRET` → 401.
+
+**pgTAP:** `supabase test db` continua **pendente de Docker** — quando o
+Docker voltar, rodar junto `homologacao_segura_test.sql` (47 asserções) e
+`pagamentos_regras_negocio_test.sql` (26 asserções).
