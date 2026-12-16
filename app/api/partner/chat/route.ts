@@ -1,3 +1,4 @@
+import "@/server/server-only"; // segredos: só no servidor
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase-server";

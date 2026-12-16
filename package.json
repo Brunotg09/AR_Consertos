@@ -10,6 +10,11 @@
     "typecheck": "npm run check:encoding && tsc --noEmit",
     "check:encoding": "node scripts/check-encoding.mjs",
     "check:encoding:fix": "node scripts/check-encoding.mjs --fix",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "prebuild": "node scripts/check-secrets.mjs",
+    "pretest": "node scripts/check-secrets.mjs",
+    "pretest:unit": "node scripts/check-secrets.mjs",
+    "pretest:e2e": "node scripts/check-secrets.mjs",
     "test:unit": "playwright test --config=playwright.unit.config.ts",
     "test:e2e": "playwright test --config=playwright.config.ts"
   },
