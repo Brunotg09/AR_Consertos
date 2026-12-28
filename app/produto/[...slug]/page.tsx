@@ -61,7 +61,7 @@ export default function ProdutoDetalhePage() {
 
   useEffect(() => {
     if (!product) return;
-    const siteName = "A.R Conserto";
+    const siteName = "A.R Consertos";
     const title = `${product.name} | ${siteName} - Loja`;
     document.title = title;
 
@@ -209,9 +209,9 @@ export default function ProdutoDetalhePage() {
   const productJsonLd = productSchema({
     id: product.id,
     name: product.name,
-    description: product.description || `${product.name} disponível na A.R Conserto`,
+    description: product.description || `${product.name} disponível na A.R Consertos`,
     category: product.category || "Produtos",
-    brand: "A.R Conserto",
+    brand: "A.R Consertos",
     sku: String(product.id),
     price: discountedPrice || product.price,
     originalPrice: discountPct > 0 ? product.price : undefined,
@@ -222,7 +222,7 @@ export default function ProdutoDetalhePage() {
     condition: product.condition === "novo" ? "new" : product.condition === "usado" ? "used" : "refurbished",
     images: product.images || [],
     url: `https://ar-consertos.vercel.app${productUrl(product.id, product.name)}`,
-    sellerName: "A.R Conserto",
+    sellerName: "A.R Consertos",
     sellerUrl: "https://ar-consertos.vercel.app",
     warranty: "Garantia de 90 dias",
   });

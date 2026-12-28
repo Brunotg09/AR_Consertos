@@ -28,7 +28,7 @@ function ServicosContent() {
   useEffect(() => { trigger("schedule"); }, [trigger]);
 
   useEffect(() => {
-    document.title = "Serviços de Conserto | A.R Conserto - Garantia 90 Dias";
+    document.title = "Serviços de Conserto | A.R Consertos - Garantia 90 Dias";
 
     const metaDesc = "Catálogo completo de serviços de conserto de eletrodomésticos em Itabaiana/SE. Máquinas de lavar, geladeiras, micro-ondas e mais. Garantia de 90 dias.";
     let metaTag = document.querySelector('meta[name="description"]');

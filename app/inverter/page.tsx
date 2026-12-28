@@ -15,7 +15,7 @@ export default function InverterPage() {
 
   // Dynamic SEO metadata
   useEffect(() => {
-    document.title = "Eletrônica Inverter | A.R Conserto - Reparo Avançado";
+    document.title = "Eletrônica Inverter | A.R Consertos - Reparo Avançado";
     
     const metaDesc = "Reparo avançado em eletrônica inverter: ar-condicionado, inversores solares, fontes chaveadas. Laboratório equipado em Itabaiana/SE. Garantia 90 dias.";
     let metaTag = document.querySelector('meta[name="description"]');

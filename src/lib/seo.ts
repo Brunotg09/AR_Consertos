@@ -2,7 +2,7 @@ import { createServerSupabase } from "@/lib/supabase-server";
 import { productUrl } from "@/lib/slugify";
 
 const SITE_URL = "https://ar-consertos.vercel.app";
-const SITE_NAME = "A.R Conserto";
+const SITE_NAME = "A.R Consertos";
 
 export interface ProductSeo {
   title: string;

@@ -1265,7 +1265,7 @@ export default function TemaAdminPage() {
                       AR
                     </div>
                     <span className="text-xs font-bold" style={{ color: state.footer_text }}>
-                      A.R Conserto
+                      A.R Consertos
                     </span>
                   </div>
                   <div className="flex gap-4">
@@ -1275,7 +1275,7 @@ export default function TemaAdminPage() {
                   </div>
                 </div>
                 <p className="mt-2.5 text-[10px] opacity-40">
-                  © 2026 AR Conserto. Todos os direitos reservados.
+                  © 2026 AR Consertos. Todos os direitos reservados.
                 </p>
               </div>
             </div>

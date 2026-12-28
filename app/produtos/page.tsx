@@ -168,7 +168,7 @@ function ProdutosContent() {
   }, []);
 
   useEffect(() => {
-    document.title = "Produtos Disponíveis | A.R Conserto";
+    document.title = "Produtos Disponíveis | A.R Consertos";
     const metaDesc = "Confira os produtos disponíveis na AR Consertos em Itabaiana/SE. Peças e acessórios para conserto de eletrodomésticos.";
     let metaTag = document.querySelector('meta[name="description"]');
     if (!metaTag) {

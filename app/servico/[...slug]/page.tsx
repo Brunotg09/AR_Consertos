@@ -196,7 +196,7 @@ export default function ServicoDetailPage() {
   // Dynamic SEO metadata
   useEffect(() => {
     if (service) {
-      const siteName = "A.R Conserto";
+      const siteName = "A.R Consertos";
       const title = `${service.name} | ${siteName} - Conserto com Garantia`;
       document.title = title;
 
