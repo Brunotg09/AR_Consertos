@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase-server";
-import { withCategoryMeta, type PushPayload } from "@/lib/push-templates";
+import { sendPushToUsers } from "@/lib/push-server";
 
 /**
  * POST /api/notifications/push
  * Body: { title, message, userIds?, url?, icon?, tag?, category?, priority?, actions?, data? }
  * Envia Web Push para os usuários informados.
  * Config: NEXT_PUBLIC_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
+ *
+ * Delega para sendPushToUsers (service role): envio unificado com os
+ * demais disparadores e limpeza automática de subscriptions expiradas (404/410).
  */
 export async function POST(req: Request) {
   try {
@@ -27,71 +30,21 @@ export async function POST(req: Request) {
 
     const targets = userIds?.length ? userIds : [user.id];
 
-    const { data: subs } = await supabase
-      .from("push_subscriptions")
-      .select("token, subscription")
-      .in("user_id", targets);
+    const sent = await sendPushToUsers(targets, {
+      title,
+      message,
+      url,
+      icon: body?.icon,
+      badge: body?.badge,
+      image: body?.image,
+      tag: body?.tag,
+      category: body?.category,
+      priority: body?.priority,
+      actions: body?.actions,
+      data: body?.data,
+    });
 
-    if (!subs?.length) {
-      return NextResponse.json({ ok: true, sent: 0, subscriptions: 0 });
-    }
-
-    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    const privateKey = process.env.VAPID_PRIVATE_KEY;
-    const subject = process.env.VAPID_SUBJECT || "mailto:contato@arconsertos.com.br";
-
-    let sent = 0;
-    if (publicKey && privateKey) {
-      // Enriquece com metadados de categoria
-      const enriched = withCategoryMeta({
-        title,
-        message,
-        url,
-        icon: body?.icon,
-        badge: body?.badge,
-        image: body?.image,
-        tag: body?.tag,
-        category: body?.category,
-        priority: body?.priority,
-        actions: body?.actions,
-        data: body?.data,
-      });
-
-      const webpush = await import("web-push").then((m) => m.default || m);
-      webpush.setVapidDetails(subject, publicKey, privateKey);
-
-      const payload = JSON.stringify({
-        title: enriched.title,
-        message: enriched.message,
-        body: enriched.message,
-        url: enriched.url || "/",
-        icon: enriched.icon,
-        badge: enriched.badge,
-        image: enriched.image,
-        tag: enriched.tag,
-        category: enriched.category,
-        priority: enriched.priority,
-        actions: enriched.actions,
-        data: enriched.data,
-      });
-
-      const results = await Promise.allSettled(
-        subs.map((s) => {
-          try {
-            const subObj =
-              s.subscription ||
-              (typeof s.token === "string" ? JSON.parse(s.token) : s.token);
-            if (!subObj) return Promise.resolve(null);
-            return webpush.sendNotification(subObj, payload);
-          } catch {
-            return Promise.resolve(null);
-          }
-        })
-      );
-      sent = results.filter((r) => r.status === "fulfilled" && r.value).length;
-    }
-
-    return NextResponse.json({ ok: true, sent, subscriptions: subs.length });
+    return NextResponse.json({ ok: true, sent });
   } catch {
     return NextResponse.json({ error: "Erro interno" }, { status: 500 });
   }

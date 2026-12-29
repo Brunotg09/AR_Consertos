@@ -26,7 +26,7 @@ export async function sendPushToUsers(
 
     const { data: subs } = await admin
       .from("push_subscriptions")
-      .select("token, subscription")
+      .select("id, token, subscription")
       .in("user_id", userIds);
 
     if (!subs?.length) return 0;
@@ -69,15 +69,22 @@ export async function sendPushToUsers(
     });
 
     const results = await Promise.allSettled(
-      subs.map((s) => {
+      subs.map(async (s) => {
         try {
           const subObj =
             s.subscription ||
             (typeof s.token === "string" ? JSON.parse(s.token) : s.token);
-          if (!subObj) return Promise.resolve(null);
-          return webpush.sendNotification(subObj, body);
-        } catch {
-          return Promise.resolve(null);
+          if (!subObj) return null;
+          return await webpush.sendNotification(subObj, body);
+        } catch (err: unknown) {
+          // 404/410 = subscription morta (app desinstalado, dados limpos ou
+          // endpoint invalidado pelo serviço de push). Remove a linha para
+          // não acumular inscrições mortas que falham em todo envio.
+          const statusCode = (err as { statusCode?: number })?.statusCode;
+          if ((statusCode === 404 || statusCode === 410) && s.id) {
+            await admin.from("push_subscriptions").delete().eq("id", s.id);
+          }
+          return null;
         }
       })
     );

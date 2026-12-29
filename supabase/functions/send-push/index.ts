@@ -35,20 +35,15 @@ serve(async (req) => {
 
     const { data: subData, error } = await supabase
       .from('push_subscriptions')
-      .select('subscription, token')
+      .select('id, subscription, token')
       .eq('user_id', user_id)
-      .maybeSingle()
 
-    if (error || !subData) {
+    if (error || !subData?.length) {
       return new Response(JSON.stringify({ error: 'Inscrição não encontrada' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       })
     }
-
-    const subObj =
-      subData.subscription ||
-      (typeof subData.token === 'string' ? JSON.parse(subData.token) : subData.token)
 
     const payload = JSON.stringify({
       title: title || 'AR Consertos',
@@ -57,9 +52,32 @@ serve(async (req) => {
       url: url || '/',
     })
 
-    await webpush.sendNotification(subObj, payload)
+    // Envia para TODOS os dispositivos do usuário (antes usava maybeSingle,
+    // que falhava silenciosamente para contas com 2+ subscriptions — a
+    // migration multi-device permite várias linhas por user_id)
+    const results = await Promise.allSettled(
+      subData.map(async (s) => {
+        const subObj =
+          s.subscription ||
+          (typeof s.token === 'string' ? JSON.parse(s.token) : s.token)
+        if (!subObj) return null
+        return await webpush.sendNotification(subObj, payload)
+      })
+    )
 
-    return new Response(JSON.stringify({ success: true }), {
+    // Limpa subscriptions mortas (404/410): app desinstalado, dados limpos
+    // ou endpoint expirado no serviço de push
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i]
+      const sc = r.status === 'rejected' ? r.reason?.statusCode : undefined
+      if (sc === 404 || sc === 410) {
+        await supabase.from('push_subscriptions').delete().eq('id', subData[i].id)
+      }
+    }
+
+    const sent = results.filter((r) => r.status === 'fulfilled' && r.value).length
+
+    return new Response(JSON.stringify({ success: true, sent }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     })
