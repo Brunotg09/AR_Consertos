@@ -86,6 +86,15 @@ export async function POST(req: Request) {
           description: body?.message,
         });
         break;
+      case "new_order":
+        payload = pushTemplates.new_order({
+          orderRef: body?.orderRef || "A1B2C3",
+          customerName: body?.customerName || "Cliente Teste",
+          total: body?.total ?? 149.9,
+          itemCount: body?.itemCount ?? 1,
+          kind: body?.kind || "misto",
+        });
+        break;
       case "schedule_reminder":
         payload = pushTemplates.schedule_reminder({
           orderRef: body?.orderRef || "A1B2C3",

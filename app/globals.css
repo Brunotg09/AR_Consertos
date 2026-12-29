@@ -365,67 +365,14 @@
 /* Módulo de Temas Sazonais (Black Friday & Natal)              */
 /* ============================================================ */
 
-/* --- Tema Preto padrão (AR Consertos) --- */
-.theme-default {
-  --site-bg: #141414;
-  --site-header-bg: #1a1a1a;
-  --site-header-text: #ffffff;
-  --site-footer-bg: #0d1f2d;
-  --site-footer-text: #ffffff;
-  --site-card-bg: rgba(34, 34, 34, 0.9);
-  --site-card-text: #ffffff;
-  --site-card-border: rgba(255,255,255,0.1);
-  --site-btn-bg: #E30613;
-  --site-btn-text: #ffffff;
-  --site-text-primary: #ffffff;
-  --site-text-muted: rgba(255,255,255,0.5);
-  
-}
-
-/* --- Black Friday: fundo escuro profundo, neônio roxo, urgência --- */
-.theme-black-friday {
-  --site-bg: #0a0a0f;
-  --site-header-bg: #0f0f1a;
-  --site-header-text: #c084fc;
-  --site-footer-bg: #0a0a0f;
-  --site-footer-text: #c084fc;
-  --site-card-bg: rgba(15, 23, 42, 0.95);
-  --site-card-text: #c084fc;
-  --site-card-border: rgba(147, 51, 234, 0.3);
-  --site-btn-bg: #9333ea;
-  --site-btn-text: #ffffff;
-  --site-text-primary: #c084fc;
-  --site-text-muted: rgba(192, 132, 252, 0.5);
-}
-
-.theme-black-friday body {
-  background-color: var(--site-bg, #0a0a0f);
-}
-
-/* --- Natal: vermelho escuro, verde pinheiro, dourado festas --- */
-.theme-christmas {
-  --site-bg: #181010;
-  --site-header-bg: #1a0f0f;
-  --site-header-text: #fca5a5;
-  --site-footer-bg: #181010;
-  --site-footer-text: #fca5a5;
-  --site-card-bg: rgba(24, 16, 16, 0.95);
-  --site-card-text: #fca5a5;
-  --site-card-border: rgba(153, 27, 27, 0.3);
-  --site-btn-bg: #991b1b;
-  --site-btn-text: #ffffff;
-  --site-text-primary: #fca5a5;
-  --site-text-muted: rgba(252, 165, 165, 0.5);
-}
-
-.theme-christmas body {
-  background-color: var(--site-bg, #181010);
-}
-
-/* Tema Personalizado — fundo e cores seguem as variáveis aplicadas via JS */
-.theme-custom body {
-  background-color: var(--site-bg);
-}
+/* ============================================================
+   Temas Sazonais — as variáveis --site-* NÃO são mais redefinidas
+   aqui. Elas vêm do <html> (definidas pelo SeasonalThemeContext a
+   partir do banco de dados). Redefinir dentro de .theme-* sobrescrevia
+   as cores escolhidas pelo admin para todo o subtree .site-public.
+   Os presets (Black Friday / Natal) já preenchem todas as cores no
+   banco, então não há mais necessidade de fallback por classe.
+   ============================================================ */
 
 /* ===== Imagem de Banner / Fundo do Tema ===== */
 /* Aplica atrás da área do hero/banner via classe .banner-theme-bg */
@@ -665,6 +612,170 @@ img, picture, svg {
   -webkit-user-select: none;
   -moz-user-select: none;
   -ms-user-select: none;
+}
+
+/* ============================================================ */
+/* Carrinho & Checkout — redesign dark premium                   */
+/* Usa as variáveis de tema (--site-card-bg, --brand-primary,    */
+/* --brand-accent, --site-text-muted ...) então acompanha o      */
+/* painel /private/tema.                                          */
+/* ============================================================ */
+
+/* Card base */
+.site-public .cc-card {
+  background-color: var(--site-card-bg);
+  border: 1px solid var(--site-card-border);
+  border-radius: 1.25rem;
+  transition: border-color .25s ease, box-shadow .25s ease, transform .25s ease;
+}
+.site-public .cc-card--hover:hover {
+  border-color: color-mix(in srgb, var(--brand-primary) 40%, var(--site-card-border));
+  box-shadow: 0 10px 34px rgba(0,0,0,.28), 0 0 0 1px color-mix(in srgb, var(--brand-primary) 14%, transparent);
+  transform: translateY(-2px);
+}
+/* filete dourado no topo do card */
+.site-public .cc-card--accent { position: relative; overflow: hidden; }
+.site-public .cc-card--accent::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--brand-primary), transparent);
+  opacity: .75;
+  pointer-events: none;
+}
+
+/* Campos de formulário */
+.site-public input.cc-field,
+.site-public textarea.cc-field,
+.site-public select.cc-field {
+  width: 100%;
+  border-radius: .85rem;
+  border: 1px solid var(--site-card-border) !important;
+  background-color: color-mix(in srgb, var(--site-card-bg) 55%, transparent) !important;
+  padding: .7rem 1rem;
+  font-size: .875rem;
+  line-height: 1.4;
+  color: var(--site-text-primary) !important;
+  outline: none;
+  transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+.site-public input.cc-field::placeholder,
+.site-public textarea.cc-field::placeholder {
+  color: var(--site-text-muted) !important;
+  opacity: .6;
+}
+.site-public input.cc-field:focus,
+.site-public textarea.cc-field:focus,
+.site-public select.cc-field:focus {
+  border-color: var(--brand-primary) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-primary) 16%, transparent);
+  background-color: color-mix(in srgb, var(--site-card-bg) 78%, transparent) !important;
+}
+
+/* Opção de pagamento selecionável */
+.site-public .cc-pay {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  border-radius: 1rem;
+  border: 1px solid var(--site-card-border);
+  background-color: color-mix(in srgb, var(--site-card-bg) 45%, transparent);
+  padding: 1.4rem 1rem;
+  cursor: pointer;
+  text-align: center;
+  transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+.site-public .cc-pay:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--brand-primary) 45%, var(--site-card-border));
+}
+.site-public .cc-pay[data-selected="true"] {
+  border-color: var(--brand-accent);
+  background-color: color-mix(in srgb, var(--brand-accent) 12%, transparent);
+  box-shadow: 0 0 0 1px var(--brand-accent), 0 10px 28px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+}
+
+/* Resumo do pedido sticky (fixo abaixo do header) */
+.site-public .cc-summary {
+  position: sticky;
+  top: calc(var(--header-height, 130px) + 1.25rem);
+}
+
+/* Número/ícone de seção (passo) */
+.site-public .cc-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: .6rem;
+  font-family: var(--font-oswald);
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--brand-primary);
+  background-color: color-mix(in srgb, var(--brand-primary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand-primary) 30%, transparent);
+  flex-shrink: 0;
+}
+
+/* Stepper de quantidade */
+.site-public .cc-qty-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: .6rem;
+  border: 1px solid var(--site-card-border);
+  color: var(--site-text-primary);
+  background-color: color-mix(in srgb, var(--site-card-bg) 60%, transparent);
+  transition: all .18s ease;
+}
+.site-public .cc-qty-btn:hover:not(:disabled) {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+.site-public .cc-qty-btn:disabled { opacity: .35; cursor: not-allowed; }
+
+/* Botão ghost (secundário) */
+.site-public .cc-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  border-radius: .85rem;
+  border: 1px solid var(--site-card-border);
+  padding: .8rem 1.25rem;
+  font-size: .875rem;
+  font-weight: 600;
+  color: var(--site-text-primary);
+  background-color: transparent;
+  transition: all .2s ease;
+  cursor: pointer;
+}
+.site-public .cc-btn-ghost:hover {
+  background-color: color-mix(in srgb, var(--site-text-primary) 6%, transparent);
+  border-color: color-mix(in srgb, var(--site-text-primary) 25%, transparent);
+}
+
+/* Botão de remover item */
+.site-public .cc-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: .7rem;
+  padding: .55rem;
+  color: #ff6b6b;
+  border: 1px solid transparent;
+  transition: all .2s ease;
+}
+.site-public .cc-remove:hover {
+  background-color: rgba(255,107,107,.1);
+  border-color: rgba(255,107,107,.3);
 }
 
 

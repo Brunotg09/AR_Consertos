@@ -182,7 +182,7 @@ export default function PoliticaDePrivacidadePage() {
                     Responsável pelo tratamento de dados:
                   </p>
                   <div className="rounded-lg bg-white/[0.02] p-4">
-                    <p className="font-medium text-white">Anthony — AR Consertos</p>
+                    <p className="font-medium text-white">Anthony - AR Consertos</p>
                     <div className="mt-3 space-y-2 text-sm" style={{ color: "var(--site-text-muted, #a0a0a0)" }}>
                       <div className="flex items-center gap-2">
                         <Mail className="h-4 w-4" style={{ color: "var(--site-icon-color, #C9A84C)" }} />

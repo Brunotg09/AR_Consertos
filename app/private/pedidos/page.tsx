@@ -1,58 +1,10 @@
 "use client";
 export const dynamic = "force-dynamic";
 
-import { useState, useEffect, useCallback } from "react";
-import {
-  Search,
-  Plus,
-  Trash2,
-  Eye,
-  Printer,
-  Clock,
-  CheckCircle,
-  XCircle,
-  AlertCircle,
-  DollarSign,
-  Wrench,
-  Package,
-  User,
-  Users,
-  Phone,
-  Mail,
-  MessageSquare,
-  X,
-  ChevronDown,
-  ChevronUp,
-  ChevronLeft,
-  ChevronRight,
-  CreditCard,
-  Banknote,
-  QrCode,
-  Camera,
-  Upload,
-  ImagePlus,
-  Building2,
-  Calendar,
-  LayoutGrid,
-  Star,
-} from "lucide-react";
-import { supabase, withTimeout } from "@/lib/supabase";
-import { sendOrderEmail } from "@/lib/email";
-import {
-  isFullyDelegated,
-  getAgendamentoData,
-  passaNoStatus as passaNoStatusLib,
-  noPeriodo as noPeriodoLib,
-  passaNoTipo as passaNoTipoLib,
-  type StatusFilter,
-  type TypeFilter,
-  type PeriodOption,
-} from "@/lib/orders-filters";
-import { Button } from "@/components/ui/button";
+import PassarParaParceiroDialog from "@/components/admin/PassarParaParceiroDialog";
+import RefundPaymentButton from "@/components/admin/RefundPaymentButton";
+import EquipeValoresSection from "@/components/EquipeValoresSection";
 import ServicePaymentDialog from "@/components/ServicePaymentDialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -63,14 +15,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -78,9 +33,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { toast } from "sonner";
-import { format, parse } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { Textarea } from "@/components/ui/textarea";
+import { useServices } from "@/hooks/useServices";
 import {
   dataAgendamento,
   dataParaISO,
@@ -88,12 +42,50 @@ import {
   estaOcultoDoGeral,
   situacaoDoSelo,
 } from "@/lib/agendamento";
-import { useServices } from "@/hooks/useServices";
+import { sendOrderEmail } from "@/lib/email";
 import { generateOSPDF, generateSingleItemOSPDF, PDFCliente, PDFOrder, PDFOrderItem } from "@/lib/generateOSPDF";
-import PassarParaParceiroDialog from "@/components/admin/PassarParaParceiroDialog";
-import RefundPaymentButton from "@/components/admin/RefundPaymentButton";
-import EquipeValoresSection from "@/components/EquipeValoresSection";
+import {
+  getAgendamentoData,
+  isFullyDelegated,
+  noPeriodo as noPeriodoLib,
+  passaNoStatus as passaNoStatusLib,
+  type PeriodOption,
+  type StatusFilter
+} from "@/lib/orders-filters";
 import { mapServiceToPartnerCategory } from "@/lib/partner-utils";
+import { supabase, withTimeout } from "@/lib/supabase";
+import { format, parse } from "date-fns";
+import { ptBR } from "date-fns/locale";
+import {
+  Banknote,
+  Building2,
+  Calendar,
+  Camera,
+  CheckCircle,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  CreditCard,
+  DollarSign,
+  LayoutGrid,
+  Mail,
+  Package,
+  Phone,
+  Plus,
+  Printer,
+  QrCode,
+  Search,
+  Star,
+  Trash2,
+  User,
+  Users,
+  Wrench,
+  X
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 // Types
 interface Cliente {
@@ -213,7 +205,7 @@ function sendWhatsAppNotification(phone: string | null, message: string) {
 
 /**
  * Tipos do filtro de pedido. A pílula deslizante herda a cor de cada tipo,
- * então o estado ativo continua codificado por cor — só que agora dentro de
+ * então o estado ativo continua codificado por cor só que agora dentro de
  * uma trilha única, em vez de quatro botões retangulares soltos.
  */
 const TIPOS_PEDIDO = [
@@ -510,7 +502,7 @@ export default function PedidosPage() {
   const FINALIZED_STATUSES = ["concluido", "cancelado", "pronto", "entregue"];
 
   /**
-   * Data de agendamento do pedido — só existe quando o admin MARCOU o pedido
+   * Data de agendamento do pedido só existe quando o admin MARCOU o pedido
    * como agendamento (`orders.is_scheduled`) e o pedido ainda não foi finalizado.
    *
    * Sem o marcador, uma data qualquer (ex.: a que o checkout grava sozinho em
@@ -578,7 +570,7 @@ export default function PedidosPage() {
     validCurrentPage * ITEMS_PER_PAGE
   );
 
-  // Vindo do sino: /private/pedidos?pedido=<id> — expande e rola até o cartão.
+  // Vindo do sino: /private/pedidos?pedido=<id> expande e rola até o cartão.
   // window.location.search de propósito: useSearchParams() exige <Suspense> no build do Next 13.5.
   useEffect(() => {
     const pedido = new URLSearchParams(window.location.search).get("pedido");
@@ -617,7 +609,7 @@ export default function PedidosPage() {
         setCurrentPage(Math.floor(index / ITEMS_PER_PAGE) + 1);
       }
 
-      // A lista pode ainda estar carregando — tenta de novo antes de desistir.
+      // A lista pode ainda estar carregando tenta de novo antes de desistir.
       [300, 900].forEach((ms) => {
         window.setTimeout(() => {
           document
@@ -844,7 +836,7 @@ export default function PedidosPage() {
 
       if (error) throw error;
 
-      // Update order status based on all items — use LOWEST status
+      // Update order status based on all items use LOWEST status
       const order = orders.find((o) => o.id === item.order_id);
       if (order?.items) {
         const updatedItems = order.items.map((i) =>
@@ -1106,7 +1098,7 @@ export default function PedidosPage() {
   // Agendamento: editar depois de criado. O MARCADOR mora em orders.is_scheduled
   // e a DATA nos itens (que é como o form de criação grava).
   const abrirAgendamentoDialog = (order: Order) => {
-    // Prefe a data que já existe nos itens, mesmo sem marcação — aí basta ligar
+    // Prefe a data que já existe nos itens, mesmo sem marcação aí basta ligar
     // a caixa para transformar a Data de Início em agendamento de verdade.
     const data = dataAgendamento(order.items || []);
     setAgendamentoOrderId(order.id);
@@ -1153,14 +1145,14 @@ export default function PedidosPage() {
     }
   };
 
-  // Payment handling — cobrança real no item (PIX / Aproximação / Cartão / Dinheiro)
+  // Payment handling cobrança real no item (PIX / Aproximação / Cartão / Dinheiro)
   const openPaymentDialog = (order: Order, item: OrderItem) => {
     setSelectedOrder(order);
     setSelectedItem(item);
     setPaymentDialogOpen(true);
   };
 
-  /** Valor já pago no item — o diálogo usa para confirmar PIX sem F5. */
+  /** Valor já pago no item o diálogo usa para confirmar PIX sem F5. */
   const fetchItemPaid = async (itemId: number): Promise<number> => {
     const { data } = await supabase
       .from("order_items")
@@ -1649,7 +1641,7 @@ export default function PedidosPage() {
   };
 
   // Pílula do filtro de tipo: as colunas são iguais (grid-cols-4), então o
-  // indicador ocupa exatamente 1/4 da trilha em qualquer largura — sem medir
+  // indicador ocupa exatamente 1/4 da trilha em qualquer largura sem medir
   // nada no cliente e sem dessincronizar em resize.
   const indiceTipo = Math.max(
     0,
@@ -1703,7 +1695,7 @@ export default function PedidosPage() {
           >
             {/* Pílula deslizante: sem gutter entre as colunas, então cada célula
                 ocupa exatamente 1/4 da trilha e a pílula anda 100% do próprio
-                tamanho por clique — sem medir nada no cliente. */}
+                tamanho por clique sem medir nada no cliente. */}
             <span
               aria-hidden
               className="absolute inset-y-1 left-1 w-[calc((100%_-_0.5rem)_/_4)] rounded-full transition-all duration-300 ease-out"
@@ -2434,7 +2426,7 @@ export default function PedidosPage() {
 
           <div className="space-y-4">
             <p className="text-sm text-white/60">
-              Sem selecionar ninguém, a oferta vai para <strong className="text-white">todos os parceiros da categoria</strong> (corrida — quem aceitar primeiro leva).
+              Sem selecionar ninguém, a oferta vai para <strong className="text-white">todos os parceiros da categoria</strong> (corrida quem aceitar primeiro leva).
               Pesquise o nome para atribuir a um específico.
             </p>
 
@@ -2900,7 +2892,7 @@ export default function PedidosPage() {
                 value={orderScheduledDate}
                 onChange={(e) => {
                   setOrderScheduledDate(e.target.value);
-                  // Sem data não existe agendamento — desliga a marcação junto
+                  // Sem data não existe agendamento desliga a marcação junto
                   if (!e.target.value) setAgendamentoMarcado(false);
                 }}
                 className="rounded-xl border-white/10 bg-white/[0.02] text-white"
@@ -2986,7 +2978,7 @@ export default function PedidosPage() {
               className="rounded-xl border-white/10 bg-white/[0.02] text-white disabled:opacity-50"
             />
             <p className="text-xs text-white/40">
-              Desmarcado, o pedido mantém a Data de Início de antes — nada é apagado.
+              Desmarcado, o pedido mantém a Data de Início de antes nada é apagado.
             </p>
           </div>
 
@@ -3009,7 +3001,7 @@ export default function PedidosPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Payment Dialog — cobrança real em qualquer item (sem OS):
+      {/* Payment Dialog cobrança real em qualquer item (sem OS):
           PIX (QR e confirmação automática), Aproximação/NFC, Cartão e Dinheiro */}
       {selectedOrder && selectedItem && (
         <ServicePaymentDialog
@@ -3300,7 +3292,7 @@ export default function PedidosPage() {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Users className="h-5 w-5 text-[#C9A84C]" />
-                Equipe e Valores — Admin
+                Equipe e Valores Admin
               </DialogTitle>
             </DialogHeader>
             <EquipeValoresSection

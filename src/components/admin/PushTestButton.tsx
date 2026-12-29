@@ -9,6 +9,7 @@ import { toast } from "sonner";
  */
 const TEMPLATES = [
   { id: "test", label: "🧪 Teste simples", desc: "Notificação básica de teste" },
+  { id: "new_order", label: "🛎️ Novo pedido", desc: "Cliente fez um pedido/agendamento" },
   { id: "service_offer_available", label: "🔔 Oferta disponível", desc: "Novo serviço para o parceiro" },
   { id: "offer_accepted", label: "✅ Oferta aceita", desc: "Parceiro aceitou uma oferta" },
   { id: "service_started", label: "🚗 Serviço iniciado", desc: "Técnico a caminho" },

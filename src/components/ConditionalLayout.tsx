@@ -3,7 +3,6 @@
 import { CookieBanner } from "@/components/CookieBanner";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
-import { SeasonalBanner } from "@/components/SeasonalBanner";
 import { useSeasonalTheme } from "@/contexts/SeasonalThemeContext";
 import { useScrollToTop } from "@/hooks/useScrollToTop";
 import dynamic from "next/dynamic";
@@ -60,9 +59,9 @@ export function ConditionalLayout({ children }: { children: React.ReactNode }) {
       <FloatingWidgetProvider>
         <UpdateBanner />
         <Header />
-        {/* Banner promocional do topo - quando ativo, empurra o conteúdo para baixo */}
-        <SeasonalBanner />
-        <main className="flex-1 w-full overflow-x-hidden" style={{ paddingTop: "calc(var(--header-height, 110px) + var(--banner-height, 0px))" }}>
+        {/* O SeasonalBanner já vive DENTRO do <header> fixo. O padding-top do main
+            usa a altura real medida do header (--header-height), definida no Header. */}
+        <main className="flex-1 w-full overflow-x-hidden" style={{ paddingTop: "var(--header-height, 130px)" }}>
           {children}
         </main>
 

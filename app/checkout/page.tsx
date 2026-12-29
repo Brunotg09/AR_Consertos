@@ -11,6 +11,7 @@ import { sendOrderEmail } from "@/lib/email";
 import { supabase } from "@/lib/supabase";
 import {
     AlertTriangle,
+    ArrowLeft,
     ArrowRight,
     Banknote,
     Calendar,
@@ -20,8 +21,10 @@ import {
     MapPin,
     Package,
     QrCode,
+    ShieldCheck,
     Wrench,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -240,8 +243,8 @@ export default function CheckoutPage() {
 
   if (authLoading || !user) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center sm:px-6 lg:px-8">
-        <div className="h-8 w-8 mx-auto animate-spin rounded-full border-2 border-[#E30613] border-t-transparent" />
+      <div className="mx-auto flex min-h-[60vh] max-w-3xl items-center justify-center px-4">
+        <div className="h-9 w-9 animate-spin rounded-full border-2 border-t-transparent" style={{ borderColor: "var(--brand-accent, #E30613)", borderTopColor: "transparent" }} />
       </div>
     );
   }
@@ -265,6 +268,13 @@ export default function CheckoutPage() {
     if (finalOrderId) {
       sendOrderEmail({ type: "order_confirmation", orderId: finalOrderId, userId: user.id });
       sendOrderEmail({ type: "order_to_admin", orderId: finalOrderId, customerName });
+      // Notifica o admin via PUSH (fire-and-forget; keepalive sobrevive à navegação)
+      fetch("/api/notifications/new-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: finalOrderId }),
+        keepalive: true,
+      }).catch(() => {});
     }
 
     if (subIds.length > 0) {
@@ -650,9 +660,28 @@ export default function CheckoutPage() {
 
   if (items.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-20 text-center">
-        <Package className="mx-auto h-12 w-12" style={{ color: "#444" }} />
-        <p className="mt-4 text-white">Seu carrinho está vazio.</p>
+      <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6 lg:py-24">
+        <div
+          className="flex flex-col items-center justify-center rounded-3xl border border-dashed px-6 py-16 text-center"
+          style={{
+            borderColor: "var(--site-card-border, rgba(255,255,255,0.1))",
+            backgroundColor: "color-mix(in srgb, var(--site-card-bg, #161616) 40%, transparent)",
+          }}
+        >
+          <div className="flex h-20 w-20 items-center justify-center rounded-full" style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 10%, transparent)" }}>
+            <Package className="h-9 w-9" style={{ color: "var(--brand-primary, #C9A84C)" }} />
+          </div>
+          <h2 className="mt-5 font-montserrat text-lg font-bold sm:text-xl" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+            Seu carrinho está vazio
+          </h2>
+          <p className="mt-2 max-w-sm text-sm" style={{ color: "var(--site-text-muted, #999999)" }}>
+            Adicione um serviço ou produto antes de finalizar o pedido.
+          </p>
+          <Link href="/servicos" className="btn-premium-red mt-7 flex items-center gap-2 px-6 py-3 text-sm">
+            <Wrench className="h-4 w-4" />
+            Ver Serviços
+          </Link>
+        </div>
       </div>
     );
   }
@@ -667,266 +696,386 @@ export default function CheckoutPage() {
     setAddr: (a: AddressForm) => void;
     target: "service" | "delivery";
     label: string;
-  }) => (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
-        <MapPin className="h-4 w-4" style={{ color: "var(--brand-primary, #C9A84C)" }} />
-        <h2 className="font-montserrat text-sm font-bold text-white">{label}</h2>
-      </div>
+  }) => {
+    const lbl = "mb-1.5 block text-[11px] font-semibold uppercase tracking-wider";
+    const lblStyle = { color: "var(--site-text-muted, #999999)" };
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2.5">
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+            style={{
+              backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 12%, transparent)",
+              border: "1px solid color-mix(in srgb, var(--brand-primary, #C9A84C) 28%, transparent)",
+            }}
+          >
+            <MapPin className="h-4 w-4" style={{ color: "var(--brand-primary, #C9A84C)" }} />
+          </div>
+          <h2 className="font-montserrat text-sm font-bold" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+            {label}
+          </h2>
+        </div>
 
-      <div>
-        <label className="mb-1.5 block text-xs font-medium text-white/50">CEP *</label>
-        <div className="relative">
-          <input
-            type="text"
-            value={addr.cep}
-            onChange={(e) => setAddr({ ...addr, cep: formatCep(e.target.value) })}
-            onBlur={() => fetchCep(addr.cep, target)}
-            placeholder="00000-000"
-            maxLength={9}
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#C9A84C]/50"
-          />
-          {loadingCep && (
-            <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-white/40" />
-          )}
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <label className={lbl} style={lblStyle}>CEP *</label>
+            <div className="relative">
+              <input
+                type="text"
+                value={addr.cep}
+                onChange={(e) => setAddr({ ...addr, cep: formatCep(e.target.value) })}
+                onBlur={() => fetchCep(addr.cep, target)}
+                placeholder="00000-000"
+                maxLength={9}
+                className="cc-field"
+              />
+              {loadingCep && (
+                <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin" style={{ color: "var(--brand-primary, #C9A84C)" }} />
+              )}
+            </div>
+          </div>
+          <div>
+            <label className={lbl} style={lblStyle}>Nº *</label>
+            <input
+              type="text"
+              value={addr.numero}
+              onChange={(e) => setAddr({ ...addr, numero: e.target.value })}
+              placeholder="123"
+              className="cc-field"
+            />
+          </div>
+          <div className="col-span-2">
+            <label className={lbl} style={lblStyle}>Rua / Logradouro *</label>
+            <input
+              type="text"
+              value={addr.rua}
+              onChange={(e) => setAddr({ ...addr, rua: e.target.value })}
+              placeholder="Rua, Avenida, Travessa..."
+              className="cc-field"
+            />
+          </div>
+          <div>
+            <label className={lbl} style={lblStyle}>Bairro *</label>
+            <input
+              type="text"
+              value={addr.bairro}
+              onChange={(e) => setAddr({ ...addr, bairro: e.target.value })}
+              placeholder="Centro"
+              className="cc-field"
+            />
+          </div>
+          <div>
+            <label className={lbl} style={lblStyle}>Cidade *</label>
+            <input
+              type="text"
+              value={addr.localidade}
+              onChange={(e) => setAddr({ ...addr, localidade: e.target.value })}
+              placeholder="Itabaiana"
+              className="cc-field"
+            />
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <label className={lbl} style={lblStyle}>Estado *</label>
+            <input
+              type="text"
+              value={addr.uf}
+              onChange={(e) => setAddr({ ...addr, uf: e.target.value.toUpperCase() })}
+              placeholder="SE"
+              maxLength={2}
+              className="cc-field"
+            />
+          </div>
         </div>
       </div>
+    );
+  };
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_100px]">
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/50">Rua / Logradouro *</label>
-          <input
-            type="text"
-            value={addr.rua}
-            onChange={(e) => setAddr({ ...addr, rua: e.target.value })}
-            placeholder="Rua, Avenida..."
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#C9A84C]/50"
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/50">Nº *</label>
-          <input
-            type="text"
-            value={addr.numero}
-            onChange={(e) => setAddr({ ...addr, numero: e.target.value })}
-            placeholder="123"
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#C9A84C]/50"
-          />
-        </div>
+  const sectionHead = (icon: React.ReactNode, title: string, accentVar: string) => (
+    <div className="flex items-center gap-2.5">
+      <div
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+        style={{
+          backgroundColor: `color-mix(in srgb, ${accentVar} 12%, transparent)`,
+          border: `1px solid color-mix(in srgb, ${accentVar} 28%, transparent)`,
+        }}
+      >
+        {icon}
       </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/50">Bairro *</label>
-          <input
-            type="text"
-            value={addr.bairro}
-            onChange={(e) => setAddr({ ...addr, bairro: e.target.value })}
-            placeholder="Centro"
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#C9A84C]/50"
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/50">Cidade *</label>
-          <input
-            type="text"
-            value={addr.localidade}
-            onChange={(e) => setAddr({ ...addr, localidade: e.target.value })}
-            placeholder="São Paulo"
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#C9A84C]/50"
-          />
-        </div>
-        <div>
-          <label className="mb-1.5 block text-xs font-medium text-white/50">Estado *</label>
-          <input
-            type="text"
-            value={addr.uf}
-            onChange={(e) => setAddr({ ...addr, uf: e.target.value.toUpperCase() })}
-            placeholder="SP"
-            maxLength={2}
-            className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#C9A84C]/50"
-          />
-        </div>
-      </div>
+      <h2 className="font-montserrat text-sm font-bold" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+        {title}
+      </h2>
     </div>
   );
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-8 lg:px-12">
-      <h1 className="font-bebas text-3xl tracking-wide text-white sm:text-4xl">
-        FINALIZAR PEDIDO
-      </h1>
+    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
+      {/* ===== Header ===== */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-bebas text-3xl tracking-wide sm:text-4xl" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+            FINALIZAR PEDIDO
+          </h1>
+          <p className="mt-1 text-sm" style={{ color: "var(--site-text-muted, #999999)" }}>
+            Complete seus dados para confirmar o pedido.
+          </p>
+        </div>
+        <Link href="/carrinho" className="cc-btn-ghost px-4 py-2.5 text-sm">
+          <ArrowLeft className="h-4 w-4" />
+          Voltar ao carrinho
+        </Link>
+      </div>
 
       {error && (
-        <div className="mt-6 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "color-mix(in srgb, var(--brand-accent, #E30613) 25%, transparent)", backgroundColor: "color-mix(in srgb, var(--brand-accent, #E30613) 6%, transparent)", color: "#ff6b6b" }}>
+        <div
+          className="mt-6 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm"
+          style={{
+            borderColor: "color-mix(in srgb, var(--brand-accent, #E30613) 35%, transparent)",
+            backgroundColor: "color-mix(in srgb, var(--brand-accent, #E30613) 10%, transparent)",
+            color: "#ff8f8f",
+          }}
+        >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {error}
         </div>
       )}
 
-      {/* Resumo */}
-      <div className="mt-8 space-y-3">
-        {items.map((item) => {
-          const isPartner = item.type === "service" && !!item.service.partnerId;
-          const accent = isPartner ? "#10B981" : "#E30613";
-          return (
-          <div key={item.id} className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3">
-            {item.type === "service" ? (
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg" style={{ backgroundColor: `${accent}12` }}>
-                <ServiceIcon iconName={item.service.iconName} className="h-4 w-4" style={{ color: accent }} />
-              </div>
-            ) : (
-              <div className="h-9 w-9 overflow-hidden rounded-lg">
-                {item.image ? (
-                  <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
-                ) : (
-                  <Package className="h-4 w-4" style={{ color: "#444" }} />
-                )}
-              </div>
-            )}
-            <div className="flex-1">
-              <span className="text-sm font-medium text-white">
-                {item.type === "service" ? item.service.name : item.name}
-              </span>
-              {item.type === "product" && (
-                <span className="ml-2 text-xs" style={{ color: "#888888" }}>
-                  x{item.quantity}
-                </span>
-              )}
-            </div>
-            {item.type === "service" && item.service.price ? (
-              <span className="font-oswald text-sm font-bold" style={{ color: accent }}>
-                R$ {getServicePrice(item as CartServiceItem).toFixed(2).replace(".", ",")}
-              </span>
-            ) : item.type === "product" ? (
-              <span className="font-oswald text-sm font-bold" style={{ color: "var(--brand-accent, #E30613)" }}>
-                R$ {(item.price * item.quantity).toFixed(2).replace(".", ",")}
-              </span>
-            ) : null}
-          </div>
-          );
-        })}
-        <div className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3">
-          <span className="text-sm font-medium text-white">Total</span>
-          <span className="font-oswald text-xl font-bold text-white">
-            R$ {subtotal.toFixed(2).replace(".", ",")}
-          </span>
-        </div>
-      </div>
-
-      {/* Endereço existente */}
-      {existingAddress && (hasPartnerService || hasProduct) && (
-        <div className="mt-8 rounded-xl border border-[#C9A84C]/20 bg-[#C9A84C]/5 p-4">
-          <label className="flex cursor-pointer items-start gap-3">
-            <input
-              type="checkbox"
-              checked={useExisting}
-              onChange={(e) => setUseExisting(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-white/20 bg-white/[0.05] text-[#C9A84C] focus:ring-[#C9A84C]/50"
-            />
-            <div>
-              <p className="text-sm font-medium text-white">Usar endereço cadastrado</p>
-              <p className="mt-0.5 text-xs text-white/50">
-                {existingAddress.rua}, {existingAddress.numero} - {existingAddress.bairro}, {existingAddress.localidade}/{existingAddress.uf}
-              </p>
-            </div>
-          </label>
-        </div>
-      )}
-
-      {/* Campos de serviço + endereço */}
-      {hasService && (
-        <div className="mt-8 space-y-5">
-          <div className="flex items-center gap-2">
-            <Wrench className="h-4 w-4" style={{ color: "var(--brand-accent, #E30613)" }} />
-            <h2 className="font-montserrat text-sm font-bold text-white">Informações do Serviço</h2>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-white/50">Data e hora desejada *</label>
-            <div className="relative">
-              <Calendar className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: "#888888" }} />
+      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_380px] lg:items-start lg:gap-8">
+        {/* ===== Coluna esquerda: formulário ===== */}
+        <div className="space-y-6">
+          {/* Endereço cadastrado */}
+          {existingAddress && (hasPartnerService || hasProduct) && (
+            <label
+              className="cc-card cc-card--hover flex cursor-pointer items-start gap-3 p-4 sm:p-5"
+              style={{ borderColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 32%, var(--site-card-border))" }}
+            >
               <input
-                type="datetime-local"
-                required
-                value={scheduledDate}
-                onChange={(e) => setScheduledDate(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-white/[0.03] py-2.5 pl-10 pr-4 text-sm text-white outline-none transition-all focus:border-[#E30613]/50"
+                type="checkbox"
+                checked={useExisting}
+                onChange={(e) => setUseExisting(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[var(--brand-primary)]"
+                style={{ accentColor: "var(--brand-primary, #C9A84C)" }}
               />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+                  Usar endereço cadastrado
+                </p>
+                <p className="mt-0.5 truncate text-xs" style={{ color: "var(--site-text-muted, #999999)" }}>
+                  {existingAddress.rua}, {existingAddress.numero} - {existingAddress.bairro}, {existingAddress.localidade}/{existingAddress.uf}
+                </p>
+              </div>
+            </label>
+          )}
+
+          {/* Informações do serviço */}
+          {hasService && (
+            <section className="cc-card space-y-5 p-5 sm:p-6">
+              {sectionHead(<Wrench className="h-4 w-4" style={{ color: "var(--brand-accent, #E30613)" }} />, "Informações do serviço", "var(--brand-accent, #E30613)")}
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--site-text-muted, #999999)" }}>
+                  Data e hora desejada *
+                </label>
+                <div className="relative">
+                  <Calendar className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: "var(--brand-primary, #C9A84C)" }} />
+                  <input
+                    type="datetime-local"
+                    required
+                    value={scheduledDate}
+                    onChange={(e) => setScheduledDate(e.target.value)}
+                    className="cc-field"
+                    style={{ paddingLeft: "2.75rem", colorScheme: "dark" }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--site-text-muted, #999999)" }}>
+                  Descrição do problema / marca / modelo
+                </label>
+                <textarea
+                  value={problemDescription}
+                  onChange={(e) => setProblemDescription(e.target.value)}
+                  rows={3}
+                  className="cc-field resize-none"
+                  placeholder="Ex: Geladeira Consul 340L não gela o freezer..."
+                />
+              </div>
+
+              {/* Endereço: serviço parceiro usa serviceAddress; serviço normal + produto usa um único endereço */}
+              {hasPartnerService ? (
+                <div className="border-t pt-5" style={{ borderColor: "var(--site-card-border, rgba(255,255,255,0.08))" }}>
+                  <AddressFields addr={serviceAddress} setAddr={setServiceAddress} target="service" label="Endereço do serviço *" />
+                </div>
+              ) : hasProduct ? (
+                <div className="border-t pt-5" style={{ borderColor: "var(--site-card-border, rgba(255,255,255,0.08))" }}>
+                  <AddressFields addr={deliveryAddress} setAddr={setDeliveryAddress} target="delivery" label="Endereço de entrega *" />
+                </div>
+              ) : null}
+            </section>
+          )}
+
+          {/* Endereço de entrega — só produto (sem serviço) */}
+          {hasProduct && !hasService && (
+            <section className="cc-card p-5 sm:p-6">
+              <AddressFields addr={deliveryAddress} setAddr={setDeliveryAddress} target="delivery" label="Endereço de entrega *" />
+            </section>
+          )}
+
+          {/* Forma de pagamento */}
+          <section className="cc-card space-y-5 p-5 sm:p-6">
+            {sectionHead(<CreditCard className="h-4 w-4" style={{ color: "var(--brand-primary, #C9A84C)" }} />, "Forma de pagamento", "var(--brand-primary, #C9A84C)")}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {[
+                { id: "dinheiro" as const, label: "Dinheiro", desc: "Na entrega", icon: Banknote },
+                { id: "pix" as const, label: "PIX", desc: "Instantâneo", icon: QrCode },
+                { id: "cartao" as const, label: "Cartão", desc: "Crédito / Débito", icon: CreditCard },
+              ].map((opt) => {
+                const Icon = opt.icon;
+                const selected = paymentMethod === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPaymentMethod(opt.id)}
+                    className="cc-pay"
+                    data-selected={selected}
+                  >
+                    <span
+                      className="flex h-11 w-11 items-center justify-center rounded-xl"
+                      style={{
+                        backgroundColor: selected
+                          ? "color-mix(in srgb, var(--brand-accent, #E30613) 18%, transparent)"
+                          : "color-mix(in srgb, var(--site-text-primary, #ffffff) 7%, transparent)",
+                      }}
+                    >
+                      <Icon className="h-5 w-5" style={{ color: selected ? "var(--brand-accent, #E30613)" : "var(--site-text-primary, #ffffff)" }} />
+                    </span>
+                    <span className="text-sm font-semibold" style={{ color: selected ? "var(--site-text-primary, #ffffff)" : "var(--site-text-muted, #999999)" }}>
+                      {opt.label}
+                    </span>
+                    <span className="text-[11px]" style={{ color: "var(--site-text-muted, #999999)" }}>
+                      {opt.desc}
+                    </span>
+                    {selected && (
+                      <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full" style={{ backgroundColor: "var(--brand-accent, #E30613)" }}>
+                        <Check className="h-3 w-3 text-white" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-white/50">Descrição do problema / marca / modelo</label>
-            <textarea
-              value={problemDescription}
-              onChange={(e) => setProblemDescription(e.target.value)}
-              rows={3}
-              className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder-white/30 outline-none transition-all focus:border-[#E30613]/50"
-              placeholder="Ex: Geladeira Consul 340L não gela o freezer..."
-            />
-          </div>
-          {/* Endereço: servo parceiro usa serviceAddress; serviço normal + produto usa um único endereço */}
-          {hasPartnerService ? (
-            <AddressFields addr={serviceAddress} setAddr={setServiceAddress} target="service" label="Endereço do serviço *" />
-          ) : hasProduct ? (
-            <AddressFields addr={deliveryAddress} setAddr={setDeliveryAddress} target="delivery" label="Endereço de entrega *" />
-          ) : null}
-        </div>
-      )}
 
-      {/* Endereço de entrega — só produto (sem serviço) */}
-      {hasProduct && !hasService && (
-        <div className="mt-8">
-          <AddressFields addr={deliveryAddress} setAddr={setDeliveryAddress} target="delivery" label="Endereço de entrega *" />
-        </div>
-      )}
-
-      {/* Pagamento */}
-      <div className="mt-8 space-y-5">
-        <div className="flex items-center gap-2">
-          <CreditCard className="h-4 w-4" style={{ color: "#8B5CF6" }} />
-          <h2 className="font-montserrat text-sm font-bold text-white">Forma de Pagamento</h2>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {[
-            { id: "dinheiro" as const, label: "Dinheiro", icon: Banknote },
-            { id: "pix" as const, label: "PIX", icon: QrCode },
-            { id: "cartao" as const, label: "Cartão", icon: CreditCard },
-          ].map((opt) => {
-            const Icon = opt.icon;
-            const selected = paymentMethod === opt.id;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => setPaymentMethod(opt.id)}
-                className="flex flex-col items-center gap-2 rounded-xl border px-4 py-4 text-sm font-medium transition-all duration-200"
+            {paymentMethod === "pix" && !hasProduct && (
+              <div
+                className="flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm"
                 style={{
-                  borderColor: selected ? "#E30613" : "rgba(255,255,255,0.1)",
-                  backgroundColor: selected ? "rgba(227,6,19,0.08)" : "rgba(255,255,255,0.02)",
-                  color: selected ? "#fff" : "rgba(255,255,255,0.7)",
+                  borderColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 32%, transparent)",
+                  backgroundColor: "color-mix(in srgb, var(--brand-primary, #C9A84C) 8%, transparent)",
+                  color: "var(--brand-primary, #C9A84C)",
                 }}
               >
-                <Icon className="h-5 w-5" />
-                {opt.label}
-                {selected && <Check className="h-3.5 w-3.5" style={{ color: "#44dd88" }} />}
-              </button>
-            );
-          })}
+                <QrCode className="h-4 w-4 shrink-0" />
+                <span>
+                  Chave PIX: <strong>(79) 99944-6596</strong>
+                </span>
+              </div>
+            )}
+          </section>
         </div>
-        {paymentMethod === "pix" && !hasProduct && (
-          <div className="rounded-xl border px-4 py-3 text-sm" style={{ borderColor: "rgba(201,168,76,0.2)", backgroundColor: "rgba(201,168,76,0.05)", color: "var(--brand-primary, #C9A84C)" }}>
-            Chave PIX: <strong>(79) 99944-6596</strong>
-          </div>
-        )}
-      </div>
 
-      <button
-        onClick={handleSubmit}
-        disabled={loading}
-        className="btn-premium-red mt-10 flex w-full items-center justify-center gap-2 disabled:opacity-50"
-      >
-        {loading ? "Processando..." : "Confirmar Pedido"}
-        <ArrowRight className="h-4 w-4" />
-      </button>
+        {/* ===== Coluna direita: resumo fixo ===== */}
+        <div className="cc-summary">
+          <div className="cc-card cc-card--accent p-6">
+            <h3 className="font-montserrat text-sm font-bold uppercase tracking-wider" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+              Seu pedido
+            </h3>
+
+            <div className="mt-5 space-y-3.5">
+              {items.map((item) => {
+                const isPartner = item.type === "service" && !!item.service.partnerId;
+                const accent = isPartner ? "#10B981" : "var(--brand-accent, #E30613)";
+                return (
+                  <div key={item.id} className="flex items-center gap-3">
+                    {item.type === "service" ? (
+                      <div
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+                        style={{ backgroundColor: isPartner ? "rgba(16,185,129,0.12)" : "color-mix(in srgb, var(--brand-accent, #E30613) 12%, transparent)" }}
+                      >
+                        <ServiceIcon iconName={item.service.iconName} className="h-4 w-4" style={{ color: accent }} />
+                      </div>
+                    ) : (
+                      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg" style={{ border: "1px solid var(--site-card-border, rgba(255,255,255,0.08))" }}>
+                        {item.image ? (
+                          <img src={item.image} alt={item.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center">
+                            <Package className="h-4 w-4" style={{ color: "var(--site-text-muted, #666666)" }} />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+                        {item.type === "service" ? item.service.name : item.name}
+                      </span>
+                      {item.type === "product" && (
+                        <span className="text-xs" style={{ color: "var(--site-text-muted, #999999)" }}>
+                          Qtd: {item.quantity}
+                        </span>
+                      )}
+                    </div>
+                    {item.type === "service" && item.service.price ? (
+                      <span className="shrink-0 font-oswald text-sm font-bold" style={{ color: accent }}>
+                        R$ {getServicePrice(item as CartServiceItem).toFixed(2).replace(".", ",")}
+                      </span>
+                    ) : item.type === "product" ? (
+                      <span className="shrink-0 font-oswald text-sm font-bold" style={{ color: "var(--brand-accent, #E30613)" }}>
+                        R$ {(item.price * item.quantity).toFixed(2).replace(".", ",")}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="my-5 h-px" style={{ backgroundColor: "var(--site-card-border, rgba(255,255,255,0.1))" }} />
+
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold" style={{ color: "var(--site-text-primary, #ffffff)" }}>
+                Total
+              </span>
+              <span className="font-oswald text-2xl font-bold" style={{ color: "var(--brand-primary, #C9A84C)" }}>
+                R$ {subtotal.toFixed(2).replace(".", ",")}
+              </span>
+            </div>
+
+            <button
+              onClick={handleSubmit}
+              disabled={loading}
+              className="btn-premium-red mt-6 flex w-full items-center justify-center gap-2 px-6 py-3.5 text-sm disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Processando...
+                </>
+              ) : (
+                <>
+                  Confirmar Pedido
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+
+            <div className="mt-5 flex items-center justify-center gap-2 text-[11px]" style={{ color: "var(--site-text-muted, #999999)" }}>
+              <ShieldCheck className="h-3.5 w-3.5" style={{ color: "#44dd88" }} />
+              Pagamento seguro · Garantia de 90 dias
+            </div>
+          </div>
+        </div>
+      </div>
 
       {pendingPayment && (
         <ProductPaymentModal

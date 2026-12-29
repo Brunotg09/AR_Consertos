@@ -2,13 +2,13 @@
 
 export const dynamic = "force-dynamic";
 
-import { supabase } from "@/lib/supabase";
 import { productUrl } from "@/lib/slugify";
+import { supabase } from "@/lib/supabase";
 import { Filter, Loader2, ShoppingCart } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import Image from "next/image";
 
 interface Product {
   id: number;
@@ -111,7 +111,7 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
         <h3 className="mt-1 font-montserrat text-sm font-bold text-white line-clamp-2">
           {product.name}
         </h3>
-        <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           {discountedPrice ? (
             <>
               <span className="font-oswald text-sm line-through" style={{ color: "#666666" }}>
@@ -129,7 +129,7 @@ function ProductCard({ product, index }: { product: Product; index: number }) {
               R$ {Number(product.price).toFixed(2).replace(".", ",")}
             </span>
           )}
-          <span className="text-[10px]" style={{ color: "#888888" }}>
+          <span className="basis-full text-[10px] sm:basis-auto" style={{ color: "#888888" }}>
             {product.stock > 0 ? `${product.stock} em estoque` : "Indisponível"}
           </span>
         </div>
@@ -260,7 +260,7 @@ function ProdutosContent() {
             .skeleton { background: linear-gradient(90deg, #1a1a1a 25%, #2a2a2a 50%, #1a1a1a 75%); background-size: 200% 100%; animation: skeleton 1.5s infinite; }
             @keyframes skeleton { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
           `}</style>
-          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-8 grid grid-cols-2 gap-5  lg:grid-cols-3 xl:grid-cols-4">
             {filtrados.map((product, index) => (
               <ProductCard key={product.id} product={product} index={index} />
             ))}

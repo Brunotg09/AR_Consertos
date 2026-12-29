@@ -303,3 +303,62 @@ export async function notifyAdminInternalAlert({
   );
 }
 
+/**
+ * Regra D: Novo Pedido / Agendamento — notifica os administradores.
+ * Disparado server-side (service role) logo após a criação de um pedido.
+ * Envia push para todos os admins (user_roles.role = 'admin').
+ */
+export async function notifyAdminNewOrder(orderId: string): Promise<void> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return;
+
+  const admin = createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // Dados do pedido + cliente
+  const { data: order } = await admin
+    .from("orders")
+    .select("id, total, user_id, cliente:cliente_id(nome), user:user_id(full_name)")
+    .eq("id", orderId)
+    .maybeSingle();
+
+  if (!order) return;
+
+  // Itens do pedido (para contar e descobrir o tipo)
+  const { data: items } = await admin
+    .from("order_items")
+    .select("item_type, quantity")
+    .eq("order_id", orderId);
+
+  const itemList = items || [];
+  const itemCount = itemList.reduce((sum, i) => sum + (Number(i.quantity) || 1), 0);
+  const hasProduct = itemList.some((i) => i.item_type === "produto");
+  const hasService = itemList.some((i) => i.item_type === "servico");
+  const kind: "produto" | "servico" | "misto" =
+    hasProduct && hasService ? "misto" : hasProduct ? "produto" : "servico";
+
+  const customerName =
+    (order as { user?: { full_name?: string } }).user?.full_name ||
+    (order as { cliente?: { nome?: string } }).cliente?.nome ||
+    "Um cliente";
+
+  const orderRef = String(orderId).slice(0, 6).toUpperCase();
+  const total = order.total != null ? Number(order.total) : undefined;
+
+  // Admins
+  const { data: admins } = await admin
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "admin");
+
+  const adminIds = (admins || []).map((a) => a.user_id as string).filter(Boolean);
+  if (adminIds.length === 0) return;
+
+  await sendPushToUsers(
+    adminIds,
+    pushTemplates.new_order({ orderRef, customerName, total, itemCount, kind })
+  );
+}
+

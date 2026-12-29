@@ -305,6 +305,35 @@ export const pushTemplates = {
     };
   },
 
+  /** Novo pedido / agendamento — notifica o admin */
+  new_order: (p: {
+    orderRef: string;
+    customerName?: string;
+    total?: number;
+    itemCount?: number;
+    kind?: "produto" | "servico" | "misto";
+  }): PushPayload => {
+    const kindLabel =
+      p.kind === "produto" ? "produto" : p.kind === "servico" ? "agendamento de serviço" : "pedido";
+    const totalLine =
+      p.total != null ? ` — R$ ${p.total.toFixed(2).replace(".", ",")}` : "";
+    const countLine =
+      p.itemCount ? ` (${p.itemCount} ${p.itemCount === 1 ? "item" : "itens"})` : "";
+    return {
+      title: "🛎️ Novo pedido recebido",
+      message: `${p.customerName || "Um cliente"} fez um novo ${kindLabel}${countLine}${totalLine}.`,
+      category: "order",
+      priority: "high",
+      tag: `new-order-${p.orderRef}`,
+      url: "/private/pedidos",
+      actions: [
+        { action: "view", title: "Ver pedido" },
+        { action: "dismiss", title: "Dispensar" },
+      ],
+      data: { orderRef: p.orderRef, customerName: p.customerName, total: p.total },
+    };
+  },
+
   /** Teste manual */
   test: (p: { message?: string; url?: string }): PushPayload => ({
     title: "🧪 Teste de Notificação",

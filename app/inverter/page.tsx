@@ -105,7 +105,7 @@ export default function InverterPage() {
 
       {/* Grid */}
       <div className="mx-auto  max-w-full px-4 py-12 sm:px-8 lg:px-20">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {services.map((service) => (
             <ServiceCard
               key={service.id}

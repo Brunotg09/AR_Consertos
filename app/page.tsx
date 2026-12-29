@@ -1,9 +1,9 @@
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import { HeroCarousel } from "@/components/HeroCarousel";
 import { ServiceCard } from "@/components/ServiceCard";
 import { productUrl } from "@/lib/slugify";
 import { createServerSupabase } from "@/lib/supabase-server";
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import {
   ArrowRight,
   Cpu,
@@ -134,7 +134,7 @@ export default async function Home() {
             </p>
           </div>
 
-          <div className="mt-16 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-16 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {convencionais.map((service) => (
               <ServiceCard key={service.id} service={service} />
             ))}
@@ -216,7 +216,7 @@ export default async function Home() {
             </div>
           </div>
 
-          <div className="mt-16 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-16 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
             {inverters.map((service) => (
               <ServiceCard
                 key={service.id}
@@ -272,7 +272,7 @@ export default async function Home() {
           </div>
 
           {products.length > 0 ? (
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               {products.map((p: any) => {
                 const image = p.images?.[0] || null;
                 return (
@@ -288,7 +288,7 @@ export default async function Home() {
                         "0 4px 20px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.04)",
                     }}
                   >
-                    <div className="relative h-[160px] w-full overflow-hidden">
+                    <div className="relative h-[120px] w-full overflow-hidden sm:h-[160px]">
                       {image ? (
                         <img
                           src={image}
@@ -309,19 +309,19 @@ export default async function Home() {
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                     </div>
-                    <div className="p-4">
+                    <div className="p-3 sm:p-4">
                       <span
                         className="text-[10px] uppercase tracking-wider"
                         style={{ color: "var(--brand-primary, #C9A84C)" }}
                       >
                         {p.category || "Loja"}
                       </span>
-                      <h3 className="mt-1 font-montserrat text-sm font-bold text-white">
+                      <h3 className="mt-1 line-clamp-2 font-montserrat text-sm font-bold text-white">
                         {p.name}
                       </h3>
-                      <div className="mt-2 flex items-center justify-between">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                         <span
-                          className="font-oswald text-lg font-bold"
+                          className="font-oswald text-base font-bold sm:text-lg"
                           style={{ color: "var(--brand-accent, #E30613)" }}
                         >
                           R$ {Number(p.price).toFixed(2).replace(".", ",")}
@@ -341,14 +341,14 @@ export default async function Home() {
               })}
             </div>
           ) : (
-            <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                 <div
                   key={i}
-                  className="card-convencional flex flex-col items-center justify-center py-12 text-center"
+                  className="card-convencional flex flex-col items-center justify-center py-8 text-center sm:py-12"
                 >
                   <div
-                    className="h-16 w-16 rounded-full"
+                    className="h-12 w-12 rounded-full sm:h-16 sm:w-16"
                     style={{ backgroundColor: "rgba(201,168,76,0.08)" }}
                   />
                   <p className="mt-4 text-sm" style={{ color: "var(--site-text-muted, #888888)" }}>
@@ -358,6 +358,17 @@ export default async function Home() {
               ))}
             </div>
           )}
+
+          {/* CTA visível só no mobile (no desktop o link fica no cabeçalho da seção) */}
+          <div className="mt-10 text-center sm:hidden">
+            <Link
+              href="/produtos"
+              className="inline-flex items-center gap-2 rounded-xl border border-white/10 px-5 py-3 text-sm font-medium text-white/70 transition-all hover:bg-white/[0.04] hover:text-white"
+            >
+              Ver Todos os Produtos
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

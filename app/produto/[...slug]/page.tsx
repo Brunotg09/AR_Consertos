@@ -1,26 +1,26 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { useParams, useRouter } from "next/navigation";
-import Image from "next/image";
-import { supabase } from "@/lib/supabase";
-import { productUrl, toSlug } from "@/lib/slugify";
-import { useCart } from "@/contexts/CartContext";
 import { useFloatingWidget } from "@/components/FloatingWidget";
-import { productSchema, generateProductMetadata } from "@/lib/seo-schemas";
+import { useCart } from "@/contexts/CartContext";
+import { productSchema } from "@/lib/seo-schemas";
+import { productUrl } from "@/lib/slugify";
+import { supabase } from "@/lib/supabase";
 import {
-  ShoppingCart,
+  ArrowRight,
+  Check,
   ChevronLeft,
   ChevronRight,
-  Check,
-  ArrowRight,
-  Package,
-  Shield,
-  Truck,
-  Star,
-  Plus,
   Minus,
+  Package,
+  Plus,
+  Shield,
+  ShoppingCart,
+  Star,
+  Truck,
 } from "lucide-react";
+import Image from "next/image";
+import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
 
 interface Product {
   id: number;
@@ -162,7 +162,7 @@ export default function ProdutoDetalhePage() {
           <div className="relative h-12 w-12">
             <div className="absolute inset-0 animate-spin rounded-full border-2 border-white/10 border-t-ar-red" />
           </div>
-          <p className="text-sm" style={{ color: "#888888" }}>Carregando produto...</p>
+          <p className="text-sm" style={{ color: "var(--site-text-muted)" }}>Carregando produto...</p>
         </div>
       </div>
     );
@@ -172,9 +172,9 @@ export default function ProdutoDetalhePage() {
     return (
       <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
         <div className="text-center">
-          <Package className="mx-auto h-16 w-16" style={{ color: "#444" }} />
+          <Package className="mx-auto h-16 w-16" style={{ color: "var(--site-text-muted)" }} />
           <h1 className="mt-4 font-bebas text-3xl text-white">Produto não encontrado</h1>
-          <p className="mt-2 max-w-md text-sm" style={{ color: "#888888" }}>
+          <p className="mt-2 max-w-md text-sm" style={{ color: "var(--site-text-muted)" }}>
             O produto solicitado não está disponível ou foi removido de nossa loja.
           </p>
           <button
@@ -236,14 +236,14 @@ export default function ProdutoDetalhePage() {
         }}
       />
       <div className="space-y-8 lg:space-y-12">
-        <nav className="flex items-center gap-2 text-xs" style={{ color: "#666666" }}>
+        <nav className="flex items-center gap-2 text-xs" style={{ color: "var(--site-text-muted)" }}>
           <button
             onClick={() => router.push("/produtos")}
             className="transition-colors hover:text-white"
           >
             Produtos
           </button>
-          <span style={{ color: "#444444" }}>/</span>
+          <span style={{ color: "var(--site-text-muted)" }}>/</span>
           <span className="text-white">{product.name}</span>
         </nav>
 
@@ -253,12 +253,12 @@ export default function ProdutoDetalhePage() {
               {images.length > 0 ? (
                 imgError ? (
                   <div className="flex h-full w-full items-center justify-center">
-                    <Package className="h-12 w-12" style={{ color: "#444" }} />
+                    <Package className="h-12 w-12" style={{ color: "var(--site-text-muted)" }} />
                   </div>
                 ) : (
                   <Image
                     src={images[currentImage]}
-                    alt={`${product.name} — imagem ${currentImage + 1}`}
+                    alt={`${product.name} imagem ${currentImage + 1}`}
                     fill
                     className="h-full w-full object-cover object-center transition-transform duration-500"
                     onError={() => setImgError(true)}
@@ -267,7 +267,7 @@ export default function ProdutoDetalhePage() {
                 )
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
-                  <Package className="h-12 w-12" style={{ color: "#444" }} />
+                  <Package className="h-12 w-12" style={{ color: "var(--site-text-muted)" }} />
                 </div>
               )}
 
@@ -297,7 +297,7 @@ export default function ProdutoDetalhePage() {
                       onClick={() => setCurrentImage(idx)}
                       className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-xl border-2 transition-all"
                       style={{
-                        borderColor: idx === currentImage ? "#E30613" : "rgba(255,255,255,0.1)",
+                        borderColor: idx === currentImage ? "var(--brand-accent)" : "rgba(255,255,255,0.1)",
                         opacity: idx === currentImage ? 1 : 0.6,
                       }}
                     >
@@ -320,7 +320,7 @@ export default function ProdutoDetalhePage() {
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
-                  <span className="flex items-center text-xs" style={{ color: "#666666" }}>
+                  <span className="flex items-center text-xs" style={{ color: "var(--site-text-muted)" }}>
                     {currentImage + 1} / {images.length}
                   </span>
                   <button
@@ -337,7 +337,7 @@ export default function ProdutoDetalhePage() {
           <div className="space-y-6">
             <span
               className="inline-block rounded-full px-3 py-1 font-oswald text-[10px] tracking-widest uppercase"
-              style={{ backgroundColor: "rgba(201,168,76,0.15)", color: "#C9A84C" }}
+              style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary) 15%, transparent)", color: "var(--brand-primary)" }}
             >
               {product.category || "Loja"}
             </span>
@@ -349,10 +349,10 @@ export default function ProdutoDetalhePage() {
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <Star key={star} className="h-4 w-4 fill-current" style={{ color: "#C9A84C" }} />
+                  <Star key={star} className="h-4 w-4 fill-current" style={{ color: "var(--brand-primary)" }} />
                 ))}
               </div>
-              <span className="text-xs" style={{ color: "#666666" }}>
+              <span className="text-xs" style={{ color: "var(--site-text-muted)" }}>
                 4.8 (12 avaliações)
               </span>
             </div>
@@ -360,10 +360,10 @@ export default function ProdutoDetalhePage() {
             <div className="flex items-baseline gap-3">
               {discountedPrice ? (
                 <>
-                  <span className="font-oswald text-xl line-through" style={{ color: "#666666" }}>
+                  <span className="font-oswald text-xl line-through" style={{ color: "var(--site-text-muted)" }}>
                     {formattedPrice}
                   </span>
-                  <span className="font-oswald text-3xl font-bold" style={{ color: "#E30613" }}>
+                  <span className="font-oswald text-3xl font-bold" style={{ color: "var(--brand-accent)" }}>
                     {formattedDiscountedPrice}
                   </span>
                   <span className="rounded-full bg-[#E30613]/20 px-2 py-0.5 text-xs font-bold text-[#E30613]">
@@ -371,7 +371,7 @@ export default function ProdutoDetalhePage() {
                   </span>
                 </>
               ) : (
-                <span className="font-oswald text-3xl font-bold" style={{ color: "#E30613" }}>
+                <span className="font-oswald text-3xl font-bold" style={{ color: "var(--brand-accent)" }}>
                   {formattedPrice}
                 </span>
               )}
@@ -407,7 +407,7 @@ export default function ProdutoDetalhePage() {
                   </button>
                 </div>
                 {quantity > 1 && (
-                  <span className="text-sm font-medium" style={{ color: "#C9A84C" }}>
+                  <span className="text-sm font-medium" style={{ color: "var(--brand-primary)" }}>
                     {Number((discountedPrice ?? product.price) * quantity).toLocaleString("pt-BR", {
                       style: "currency",
                       currency: "BRL",
@@ -420,15 +420,15 @@ export default function ProdutoDetalhePage() {
             <div className="grid grid-cols-3 gap-3">
               <div className="flex flex-col items-center gap-1.5 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 text-center">
                 <Shield className="h-5 w-5" style={{ color: "#44dd88" }} />
-                <span className="text-xs" style={{ color: "#aaa" }}>Garantia 90 dias</span>
+                <span className="text-xs" style={{ color: "var(--site-text-muted)" }}>Garantia 90 dias</span>
               </div>
               <div className="flex flex-col items-center gap-1.5 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 text-center">
-                <Truck className="h-5 w-5" style={{ color: "#C9A84C" }} />
-                <span className="text-xs" style={{ color: "#aaa" }}>Retirada na loja</span>
+                <Truck className="h-5 w-5" style={{ color: "var(--brand-primary)" }} />
+                <span className="text-xs" style={{ color: "var(--site-text-muted)" }}>Retirada na loja</span>
               </div>
               <div className="flex flex-col items-center gap-1.5 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 text-center">
                 <Check className="h-5 w-5" style={{ color: "#4ade80" }} />
-                <span className="text-xs" style={{ color: "#aaa" }}>Pagamento seguro</span>
+                <span className="text-xs" style={{ color: "var(--site-text-muted)" }}>Pagamento seguro</span>
               </div>
             </div>
 
@@ -465,25 +465,25 @@ export default function ProdutoDetalhePage() {
 
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />
-              <span className="relative inline-block px-3 text-[10px] uppercase tracking-wider" style={{ color: "#444", background: "#111" }}>
+              <span className="relative inline-block px-3 text-[10px] uppercase tracking-wider" style={{ color: "var(--site-text-muted)", background: "var(--site-bg)" }}>
                 Detalhes
               </span>
             </div>
 
             <div>
               <h3 className="mb-2 font-montserrat text-sm font-bold text-white">Descrição</h3>
-              <p className="text-sm leading-relaxed" style={{ color: "#aaa" }}>
+              <p className="text-sm leading-relaxed" style={{ color: "var(--site-text-muted)" }}>
                 {product.description || "Sem descrição disponível para este produto."}
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-4 pt-2">
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-                <span className="block text-[10px] uppercase tracking-wider" style={{ color: "#666" }}>Categoria</span>
+                <span className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--site-text-muted)" }}>Categoria</span>
                 <p className="mt-1 text-sm text-white">{product.category || "N/A"}</p>
               </div>
               <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
-                <span className="block text-[10px] uppercase tracking-wider" style={{ color: "#666" }}>Condição</span>
+                <span className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--site-text-muted)" }}>Condição</span>
                 <p className="mt-1 text-sm text-white">{product.condition || "N/A"}</p>
               </div>
             </div>

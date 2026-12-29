@@ -32,7 +32,12 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+
+/* useLayoutEffect no client (mede antes do paint, sem "flash"), useEffect no SSR.
+   Evita o warning de useLayoutEffect no servidor. */
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 const publicNavLinks = [
   { href: "/", label: "Início", icon: Home },
@@ -64,6 +69,7 @@ export function Header() {
   const { user, isAdmin, userRole, partnerId, signOut } = useAuth();
   const { totalItems } = useCart();
   const { settings } = useSeasonalTheme();
+  const headerRef = useRef<HTMLElement>(null);
 
   const brandPrimary = settings?.primary_color || "#C9A84C";
   const brandLogoUrl = settings?.logo_url || null;
@@ -79,6 +85,39 @@ export function Header() {
     window.addEventListener("scroll", onScroll);
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  /* Sincroniza --header-height com a altura REAL do header (banner promocional
+     + barra principal + chips). O <main> usa esse valor como padding-top, então
+     o hero fica sempre colado embaixo do header, em qualquer tela/proporção.
+     ResizeObserver re-mede sozinho quando o header muda (banner carrega, chips,
+     resize). Só aplica no topo da página (scrollY <= 10): quando rolando os
+     chips colapsam e atualizar o padding aí faria o conteúdo "pular". */
+  useIsomorphicLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+
+    const sync = () => {
+      document.documentElement.style.setProperty(
+        "--header-height",
+        `${header.offsetHeight}px`
+      );
+    };
+
+    sync(); // medição inicial
+    const t1 = setTimeout(sync, 300); // banner promocional monta (settings assíncrono)
+    const t2 = setTimeout(sync, 900); // garantia após transições
+
+    const ro = new ResizeObserver(() => {
+      if (window.scrollY <= 10) sync();
+    });
+    ro.observe(header);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      ro.disconnect();
+    };
+  }, [settings]);
 
   useEffect(() => {
     if (drawerOpen) {
@@ -99,6 +138,7 @@ export function Header() {
   return (
     <>
       <header
+        ref={headerRef}
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           scrolled ? "shadow-[0_8px_32px_rgba(0,0,0,0.5)]" : ""
         }`}
@@ -159,7 +199,7 @@ export function Header() {
                   A.R
                 </span>
                 <span className="truncate font-montserrat text-lg font-black tracking-tight text-white sm:text-4xl">
-                  CONSERTO
+                  CONSERTOS
                 </span>
               </div>
               <div className="flex items-center gap-1 sm:gap-2">

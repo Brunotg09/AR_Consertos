@@ -198,6 +198,7 @@ export function ChatWidget() {
   const [adminName, setAdminName] = useState<string>("Atendente");
   const sessionLoadingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const { settings } = useSeasonalTheme();
@@ -213,10 +214,48 @@ export function ChatWidget() {
     return [(bigint >> 16) & 255, (bigint >> 8) & 255, bigint & 255].join(", ");
   }
 
-  // Scroll to bottom on new messages
+  // Scroll to bottom on new messages (rola só o container de mensagens,
+  // nunca a página — evita mexer no scroll do site por trás do chat)
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = messagesRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [messages]);
+
+  /* ===== Mobile: tela cheia + tratamento do teclado virtual ===== */
+  const [isMobile, setIsMobile] = useState(false);
+  const [chatHeight, setChatHeight] = useState("100dvh");
+
+  // Detecta tela pequena (< 640px)
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const on = () => setIsMobile(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+
+  // Quando o teclado abre, o visual viewport encolhe. Seguimos ele (vv.height)
+  // pra janela ocupar só a área visível — assim o input fica SEMPRE acima do
+  // teclado (funciona em iOS e Android). Também rolamos pro fim das mensagens.
+  useEffect(() => {
+    if (!open || !isMobile) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      setChatHeight(`${Math.round(vv.height)}px`);
+      requestAnimationFrame(() => {
+        const el = messagesRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+      });
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [open, isMobile]);
 
   // Presence tracking: update active_chat_id in profiles for push suppression
   useEffect(() => {
@@ -682,31 +721,55 @@ export function ChatWidget() {
       {/* Chat window */}
       {open && (
         <div
-          className="fixed bottom-24 right-4 z-50 flex h-[32rem] w-96 flex-col overflow-hidden rounded-2xl border border-white/[0.06] shadow-2xl sm:right-6"
+          className={
+            isMobile
+              ? "fixed inset-x-0 top-0 z-50 flex flex-col overflow-hidden shadow-2xl"
+              : "fixed bottom-24 right-4 z-50 flex h-[32rem] w-96 flex-col overflow-hidden rounded-2xl border border-white/[0.06] shadow-2xl sm:right-6"
+          }
           style={{
             backgroundColor: "var(--site-card-bg)",
             color: "var(--site-card-text)",
             backdropFilter: "blur(20px)",
+            ...(isMobile ? { height: chatHeight } : {}),
           }}
         >
           {/* Header */}
           <div
-            className="flex items-center justify-between border-b border-white/[0.06] p-4"
-            style={{ background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 70%, black) 100%)` }}
+            className="flex items-center justify-between gap-2 border-b border-white/[0.06] p-4"
+            style={{
+              background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 70%, black) 100%)`,
+              paddingTop: isMobile ? "calc(1rem + env(safe-area-inset-top))" : undefined,
+            }}
           >
-            <div className="flex items-center gap-2">
-              <Bot className="h-5 w-5" style={{ color: textColor }} />
-              <span className="font-montserrat text-sm font-bold" style={{ color: textColor }}>AR Consertos</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <Bot className="h-5 w-5 shrink-0" style={{ color: textColor }} />
+              <span className="truncate font-montserrat text-sm font-bold" style={{ color: textColor }}>AR Consertos</span>
+              {session && (
+                <span className="shrink-0 text-xs capitalize" style={{ color: mutedColor }}>
+                  · {session.status === "com_admin" ? "Atendente" : "Assistente"}
+                </span>
+              )}
             </div>
-            {session && (
-              <span className="text-xs capitalize" style={{ color: mutedColor }}>
-                {session.status === "com_admin" ? "Atendente" : "Assistente"}
-              </span>
-            )}
+            <button
+              onClick={() => setOpen(false)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-black/20"
+              style={{ color: textColor }}
+              aria-label="Fechar chat"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
 
           {/* Messages */}
-          <div className="chat-scroll flex-1 overflow-y-auto p-3" style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(var(--brand-text-color-rgb,255,255,255),0.15) transparent" }}>
+          <div
+            ref={messagesRef}
+            className="chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
+            style={{
+              scrollbarWidth: "thin",
+              scrollbarColor: "rgba(var(--brand-text-color-rgb,255,255,255),0.15) transparent",
+              WebkitOverflowScrolling: "touch",
+            }}
+          >
             {messages.length === 0 && (
               <div className="space-y-2">
                 <p className="text-center text-xs" style={{ color: mutedColor }}>Perguntas frequentes:</p>
@@ -802,17 +865,32 @@ export function ChatWidget() {
 
           {/* Input */}
           {session?.status === "encerrado" ? (
-            <div className="border-t border-white/[0.06] p-3">
+            <div
+              className="border-t border-white/[0.06] p-3"
+              style={{
+                paddingBottom: isMobile ? "calc(0.75rem + env(safe-area-inset-bottom))" : undefined,
+              }}
+            >
               <button
                 onClick={resetChat}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[accent]/20 px-3 py-2.5 text-sm font-medium text-[accent] transition-colors hover:bg-[accent]/30"
+                className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-opacity hover:opacity-80"
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${accent} 18%, transparent)`,
+                  color: accent,
+                }}
               >
                 <MessageCircle className="h-4 w-4" />
                 Iniciar nova conversa
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="flex items-center gap-2 border-t border-white/[0.06] p-3">
+            <form
+              onSubmit={handleSubmit}
+              className="flex items-center gap-2 border-t border-white/[0.06] p-3"
+              style={{
+                paddingBottom: isMobile ? "calc(0.75rem + env(safe-area-inset-bottom))" : undefined,
+              }}
+            >
               <input
                 type="text"
                 value={input}
@@ -820,12 +898,16 @@ export function ChatWidget() {
                 placeholder="Digite sua mensagem..."
                 className="flex-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-sm outline-none focus:border-[accent]/50"
                 disabled={loading}
-                style={{ color: textColor }}
+                style={{ color: textColor, fontSize: isMobile ? 16 : undefined }}
+                enterKeyHint="send"
+                autoComplete="off"
               />
               <button
                 type="submit"
                 disabled={!input.trim() || loading}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[accent] text-white transition-colors hover:bg-[accent]/80 disabled:opacity-50"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white transition-colors hover:opacity-80 disabled:opacity-50"
+                style={{ backgroundColor: accent }}
+                aria-label="Enviar"
               >
                 <Send className="h-4 w-4" />
               </button>

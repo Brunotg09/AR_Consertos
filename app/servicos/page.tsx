@@ -149,7 +149,7 @@ function ServicosContent() {
         </div>
       </section>
       <div className="mx-auto max-w-full px-4 py-12 sm:px-8 lg:px-20">
-        <div className="mt-8 grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {filtrados.map((service) => (
             <ServiceCard key={service.id} service={service} />
           ))}

@@ -76,7 +76,7 @@ const sections = [
   {
     number: 8,
     title: "PROPRIEDADE INTELECTUAL E PROTEÇÃO DE SOFTWARE",
-    content: `Todo o conteúdo e a estrutura deste site e aplicativo — incluindo, sem limitação, código-fonte, arquitetura de software, interfaces visuais, design, logotipos, marcas, ícones, textos, imagens, banco de dados e fluxos de negócio — são de propriedade exclusiva da AR Consertos ou de seus licenciadores, sendo rigorosamente protegidos pela legislação brasileira, em especial pela Lei Federal nº 9.609/1998 (Proteção da Propriedade Intelectual de Programa de Computador) e pela Lei Federal nº 9.610/1998 (Direitos Autorais).
+    content: `Todo o conteúdo e a estrutura deste site e aplicativo  incluindo, sem limitação, código-fonte, arquitetura de software, interfaces visuais, design, logotipos, marcas, ícones, textos, imagens, banco de dados e fluxos de negócio  são de propriedade exclusiva da AR Consertos ou de seus licenciadores, sendo rigorosamente protegidos pela legislação brasileira, em especial pela Lei Federal nº 9.609/1998 (Proteção da Propriedade Intelectual de Programa de Computador) e pela Lei Federal nº 9.610/1998 (Direitos Autorais).
 
 É terminantemente proibido a qualquer usuário ou terceiro:
 - Realizar engenharia reversa, descompilação, desmontagem (disassembly) ou qualquer tentativa de obter o código-fonte original da plataforma;
@@ -198,7 +198,7 @@ export default function TermosDeUsoPage() {
                     Para dúvidas sobre estes Termos de Uso:
                   </p>
                   <div className="rounded-lg bg-white/[0.02] p-4">
-                    <p className="font-medium text-white">Anthony — AR Consertos</p>
+                    <p className="font-medium text-white">Anthony  AR Consertos</p>
                     <div className="mt-3 space-y-2 text-sm" style={{ color: "var(--site-text-muted, #a0a0a0)" }}>
                       <div className="flex items-center gap-2">
                         <Mail className="h-4 w-4" style={{ color: "var(--site-icon-color, #C9A84C)" }} />

@@ -152,7 +152,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
         }}
       >
       {/* Image carousel - Image inside Link, navigation OUTSIDE */}
-      <div className="relative h-[180px] w-full overflow-hidden">
+      <div className="relative h-[140px] w-full overflow-hidden sm:h-[180px]">
         <Link href={seoUrl} className="block h-full w-full">
           {images.length > 0 ? (
             <>
@@ -162,7 +162,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
                   src={images[currentImage]}
                   alt={`${service.name} ${currentImage + 1}`}
                   fill
-                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                  sizes="(max-width: 1024px) 50vw, 33vw"
                   className={`object-cover transition-opacity duration-700 ${
                     imageLoaded ? "opacity-100" : "opacity-0"
                   }`}
@@ -191,14 +191,14 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           <>
             <button
               onClick={(e) => { e.stopPropagation(); prevImage(); }}
-              className="absolute left-2 top-1/2 z-20 -translate-y-1/2 rounded-full p-1.5 opacity-0 transition-all duration-200 group-hover:opacity-100 hover:scale-110"
+              className="absolute left-2 top-1/2 z-20 -translate-y-1/2 rounded-full p-1.5 opacity-70 transition-all duration-200 sm:opacity-0 sm:group-hover:opacity-100 hover:scale-110"
               style={{ backgroundColor: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)", color: "white" }}
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
             <button
               onClick={(e) => { e.stopPropagation(); nextImage(); }}
-              className="absolute right-2 top-1/2 z-20 -translate-y-1/2 rounded-full p-1.5 opacity-0 transition-all duration-200 group-hover:opacity-100 hover:scale-110"
+              className="absolute right-2 top-1/2 z-20 -translate-y-1/2 rounded-full p-1.5 opacity-70 transition-all duration-200 sm:opacity-0 sm:group-hover:opacity-100 hover:scale-110"
               style={{ backgroundColor: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)", color: "white" }}
             >
               <ChevronRight className="h-3.5 w-3.5" />
@@ -206,7 +206,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           </>
         )}
         {images.length > 1 && (
-          <div className="absolute bottom-3 right-3 flex gap-1">
+          <div className="absolute bottom-2 right-2 flex gap-1 sm:bottom-3 sm:right-3">
             {images.map((_, idx) => (
               <button
                 key={idx}
@@ -224,7 +224,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
 
           <div
-            className="absolute bottom-3 left-3 flex h-10 w-10 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-110"
+            className="absolute bottom-2 left-2 flex h-8 w-8 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-110 sm:bottom-3 sm:left-3 sm:h-10 sm:w-10"
             style={{
               backgroundColor: "rgba(0,0,0,0.5)",
               backdropFilter: "blur(8px)",
@@ -233,18 +233,18 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           >
             <ServiceIcon
               iconName={service.icon_name}
-              className="h-5 w-5"
+              className="h-4 w-4 sm:h-5 sm:w-5"
               style={{ color: `var(--site-icon-color, ${accent})` }}
             />
           </div>
         </div>
 
       {/* Content */}
-      <div className="p-5">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="p-3 sm:p-5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <Link href={seoUrl}>
             <span
-              className="rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase text-white"
+              className="rounded-md px-2 py-0.5 sm:px-2.5 sm:py-1 font-oswald text-[10px] tracking-widest uppercase text-white"
               style={{ backgroundColor: accentMix(25), color: accent, border: `1px solid ${accentMix(35)}` }}
             >
               {service.badge_garantia}
@@ -252,7 +252,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           </Link>
           {settings?.discount_badge_text && (
             <span
-              className="rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase font-bold animate-pulse"
+              className="rounded-md px-2 py-0.5 sm:px-2.5 sm:py-1 font-oswald text-[10px] tracking-widest uppercase font-bold animate-pulse"
               style={{
                 backgroundColor:
                   activeTheme === "black_friday"
@@ -287,7 +287,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           {service.discount_percentage > 0 && (
             <Link href={seoUrl}>
               <span
-                className="rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase"
+                className="rounded-md px-2 py-0.5 sm:px-2.5 sm:py-1 font-oswald text-[10px] tracking-widest uppercase"
                 style={{
                   backgroundColor: `rgba(${hexToRgb(brandPrimary)}, 0.15)`,
                   color: brandPrimary,
@@ -301,7 +301,7 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           {service.partner_id && (
             <Link href={seoUrl}>
               <span
-                className="flex items-center gap-1 rounded-md px-2.5 py-1 font-oswald text-[10px] tracking-widest uppercase"
+                className="flex items-center gap-1 rounded-md px-2 py-0.5 sm:px-2.5 sm:py-1 font-oswald text-[10px] tracking-widest uppercase"
                 style={{ backgroundColor: "rgba(16, 185, 129, 0.15)", color: "#10B981", border: "1px solid rgba(16, 185, 129, 0.25)" }}
               >
                 <Building2 className="h-3 w-3" />
@@ -311,8 +311,8 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
           )}
         </div>
 
-        <Link href={seoUrl} className="block mt-4">
-          <h3 className="font-montserrat text-sm font-bold uppercase tracking-wide text-white">
+        <Link href={seoUrl} className="block mt-3 sm:mt-4">
+          <h3 className="line-clamp-2 font-montserrat text-sm font-bold uppercase tracking-wide text-white">
             {service.name}
           </h3>
         </Link>
@@ -326,28 +326,29 @@ export function ServiceCard({ service, variant, partner, isPriority }: ServiceCa
         {/* Price */}
         {service.partner_id && service.price != null && service.price > 0 && (
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-oswald text-lg font-bold" style={{ color: accent }}>
+            <span className="font-oswald text-base font-bold sm:text-lg" style={{ color: accent }}>
               R$ {Number(service.price).toFixed(2).replace(".", ",")}
             </span>
           </div>
         )}
 
-        <div className="mt-5 flex items-center gap-3">
+        <div className="mt-3 flex items-center gap-2 sm:mt-5 sm:gap-3">
           <Link
             href={seoUrl}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02]"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition-all duration-300 hover:-translate-y-0.5 hover:scale-[1.02] sm:gap-2"
             style={{
               background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 82%, black) 100%)`,
               color: "var(--site-btn-text, #ffffff)",
               boxShadow: `0 4px 14px ${accentMix(35)}, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.12)`,
             }}
           >
-            Ver Detalhes
-            <ArrowUpRight className="h-3 w-3 opacity-70" />
+            <span className="sm:hidden">Detalhes</span>
+            <span className="hidden sm:inline">Ver Detalhes</span>
+            <ArrowUpRight className="hidden h-3 w-3 opacity-70 sm:block" />
           </Link>
           <button
             onClick={handleSchedule}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border transition-all duration-300 hover:scale-105"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border transition-all duration-300 hover:scale-105 sm:h-10 sm:w-10"
             style={{ borderColor: accentMix(25), backgroundColor: accentMix(8), color: accent }}
           >
             <CalendarCheck className="h-4 w-4" />

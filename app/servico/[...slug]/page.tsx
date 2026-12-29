@@ -1,11 +1,11 @@
 "use client";
 
+import { useFloatingWidget } from "@/components/FloatingWidget";
 import { ServiceIcon } from "@/components/ServiceIcon";
 import { useCart } from "@/contexts/CartContext";
-import { supabase, withTimeout } from "@/lib/supabase";
-import { useFloatingWidget } from "@/components/FloatingWidget";
-import { categoryDisplayNames, toSlug } from "@/lib/slugify";
 import { serviceSchema } from "@/lib/seo-schemas";
+import { categoryDisplayNames } from "@/lib/slugify";
+import { supabase, withTimeout } from "@/lib/supabase";
 import {
   ArrowLeft,
   Award,
@@ -22,9 +22,8 @@ import {
   Zap,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState, useCallback, useMemo } from "react";
-import { usePathname } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 interface ServiceData {
@@ -278,7 +277,7 @@ export default function ServicoDetailPage() {
           <div className="relative h-12 w-12">
             <div className="absolute inset-0 animate-spin rounded-full border-2 border-white/10 border-t-ar-red" />
           </div>
-          <p className="text-sm" style={{ color: "#888888" }}>Carregando serviço...</p>
+          <p className="text-sm" style={{ color: "var(--site-text-muted)" }}>Carregando serviço...</p>
         </div>
       </div>
     );
@@ -288,9 +287,9 @@ export default function ServicoDetailPage() {
     return (
       <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
         <div className="text-center">
-          <Wrench className="mx-auto h-16 w-16" style={{ color: "#444" }} />
+          <Wrench className="mx-auto h-16 w-16" style={{ color: "var(--site-text-muted)" }} />
           <h1 className="mt-4 font-bebas text-3xl text-white">Serviço não encontrado</h1>
-          <p className="mt-2 max-w-md text-sm" style={{ color: "#888888" }}>
+          <p className="mt-2 max-w-md text-sm" style={{ color: "var(--site-text-muted)" }}>
             O serviço solicitado não está disponível ou foi desativado.
           </p>
           <Link
@@ -307,7 +306,14 @@ export default function ServicoDetailPage() {
 
   const isInverter = service.type === "inverter";
   const isPartner = !!service.partner_id;
-  const accent = isPartner ? "#10B981" : isInverter ? "#8B5CF6" : "#E30613";
+  /* Cor da seção controlada pelo admin (variáveis CSS) */
+  const accent = isPartner
+    ? "#10B981"
+    : isInverter
+    ? "var(--section-inverter-accent, #8B5CF6)"
+    : "var(--section-services-accent, #E30613)";
+  /* alpha via color-mix (não dá para concatenar sufixo hex em var()) */
+  const accentMix = (alpha: number) => `color-mix(in srgb, ${accent} ${alpha}%, transparent)`;
   const images = service.images && service.images.length > 0 ? service.images : [];
 
   const hasDiscount = service.discount_percentage > 0;
@@ -386,7 +392,7 @@ export default function ServicoDetailPage() {
 
       <div className="space-y-8 lg:space-y-12">
         {/* Breadcrumb */}
-        <nav className="flex items-center gap-2 text-xs" style={{ color: "#666666" }}>
+        <nav className="flex items-center gap-2 text-xs" style={{ color: "var(--site-text-muted)" }}>
           <Link
             href={isInverter ? "/inverter" : "/servicos"}
             className="transition-colors hover:text-white"
@@ -395,7 +401,7 @@ export default function ServicoDetailPage() {
           </Link>
           {catDisplayName && (
             <>
-              <span style={{ color: "#444444" }}>/</span>
+              <span style={{ color: "var(--site-text-muted)" }}>/</span>
               <Link
                 href="/servicos"
                 className="transition-colors hover:text-white"
@@ -404,7 +410,7 @@ export default function ServicoDetailPage() {
               </Link>
             </>
           )}
-          <span style={{ color: "#444444" }}>/</span>
+          <span style={{ color: "var(--site-text-muted)" }}>/</span>
           <span className="text-white">{service.name}</span>
         </nav>
 
@@ -419,12 +425,12 @@ export default function ServicoDetailPage() {
               {images.length > 0 ? (
                 imgError ? (
                   <div className="flex h-full w-full items-center justify-center">
-                    <Wrench className="h-12 w-12" style={{ color: "#444" }} />
+                    <Wrench className="h-12 w-12" style={{ color: "var(--site-text-muted)" }} />
                   </div>
                 ) : (
                   <img
                     src={images[currentImage]}
-                    alt={`${service.name} — imagem ${currentImage + 1}`}
+                    alt={`${service.name}  imagem ${currentImage + 1}`}
                     className="h-full w-full object-cover object-center transition-transform duration-500"
                     onError={() => setImgError(true)}
                   />
@@ -433,12 +439,12 @@ export default function ServicoDetailPage() {
                 <div
                   className="flex h-full w-full items-center justify-center"
                   style={{
-                    background: `radial-gradient(circle, ${accent}15 0%, transparent 70%)`,
+                    background: `radial-gradient(circle, ${accentMix(15)} 0%, transparent 70%)`,
                   }}
                 >
                   <div
                     className="flex h-28 w-28 items-center justify-center rounded-2xl"
-                    style={{ backgroundColor: `${accent}15`, color: accent }}
+                    style={{ backgroundColor: accentMix(15), color: accent }}
                   >
                     <ServiceIcon
                       iconName={service.icon_name}
@@ -510,7 +516,7 @@ export default function ServicoDetailPage() {
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
-                  <span className="flex items-center text-xs" style={{ color: "#666666" }}>
+                  <span className="flex items-center text-xs" style={{ color: "var(--site-text-muted)" }}>
                     {currentImage + 1} / {images.length}
                   </span>
                   <button
@@ -530,7 +536,7 @@ export default function ServicoDetailPage() {
             <div className="flex items-center gap-2">
               <span
                 className="inline-block rounded-full px-3 py-1 font-oswald text-[10px] tracking-widest uppercase"
-                style={{ backgroundColor: "rgba(201,168,76,0.15)", color: "#C9A84C" }}
+                style={{ backgroundColor: "color-mix(in srgb, var(--brand-primary) 15%, transparent)", color: "var(--brand-primary)" }}
               >
                 {service.category}
               </span>
@@ -565,17 +571,17 @@ export default function ServicoDetailPage() {
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((star) => (
-                  <Star key={star} className="h-4 w-4 fill-current" style={{ color: "#C9A84C" }} />
+                  <Star key={star} className="h-4 w-4 fill-current" style={{ color: "var(--brand-primary)" }} />
                 ))}
               </div>
-              <span className="text-xs" style={{ color: "#666666" }}>
+              <span className="text-xs" style={{ color: "var(--site-text-muted)" }}>
                 4.9 (28 avaliações)
               </span>
             </div>
 
             {/* Pricing */}
             <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
-              <div className="flex items-center gap-2 text-xs" style={{ color: "#888888" }}>
+              <div className="flex items-center gap-2 text-xs" style={{ color: "var(--site-text-muted)" }}>
                 <Clock className="h-4 w-4" />
                 <span>Prazo médio: 1 a 3 dias úteis</span>
               </div>
@@ -587,12 +593,12 @@ export default function ServicoDetailPage() {
                   </span>
                   {service.discount_percentage > 0 && (
                     <>
-                      <span className="text-sm line-through" style={{ color: "#666666" }}>
+                      <span className="text-sm line-through" style={{ color: "var(--site-text-muted)" }}>
                         {service.price?.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
                       </span>
                       <span
                         className="rounded-full px-2 py-0.5 font-oswald text-[10px] font-bold uppercase"
-                        style={{ backgroundColor: "#E3061320", color: "#E30613" }}
+                        style={{ backgroundColor: "color-mix(in srgb, var(--brand-accent) 12%, transparent)", color: "var(--brand-accent)" }}
                       >
                         {service.discount_percentage}% OFF
                       </span>
@@ -604,7 +610,7 @@ export default function ServicoDetailPage() {
                   <span className="font-oswald text-lg font-bold text-white">
                     Consultar preço
                   </span>
-                  <p className="mt-0.5 text-xs" style={{ color: "#888888" }}>
+                  <p className="mt-0.5 text-xs" style={{ color: "var(--site-text-muted)" }}>
                     Faça seu orçamento sem compromisso
                   </p>
                 </div>
@@ -616,13 +622,13 @@ export default function ServicoDetailPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m0 6a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   <p className="text-xs font-medium text-green-400">
-                    Você economiza {service.discount_percentage}% nesse serviço — aproveite!
+                    Você economiza {service.discount_percentage}% nesse serviço  aproveite!
                   </p>
                 </div>
               )}
             </div>
 
-            {/* Plan selector — só aparece se tem pricing_config com intervals */}
+            {/* Plan selector  só aparece se tem pricing_config com intervals */}
             {hasPricing && service.pricing_config?.intervals && service.pricing_config.intervals.length > 0 && (
               <div className="space-y-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
                 <div className="flex items-center gap-2">
@@ -643,15 +649,15 @@ export default function ServicoDetailPage() {
                       className="flex items-center justify-between rounded-xl px-4 py-3 text-sm font-medium border transition-all"
                       style={{
                         borderColor: !selectedInterval ? accent : "rgba(255,255,255,0.1)",
-                        backgroundColor: !selectedInterval ? `${accent}15` : "rgba(255,255,255,0.02)",
-                        color: !selectedInterval ? accent : "#aaa",
+                        backgroundColor: !selectedInterval ? accentMix(15) : "rgba(255,255,255,0.02)",
+                        color: !selectedInterval ? accent : "var(--site-text-muted)",
                       }}
                     >
                       <span className="flex items-center gap-2">
                         <Zap className="h-4 w-4" />
                         Avulso
                       </span>
-                      <span style={{ color: !selectedInterval ? accent : "#888" }}>
+                      <span style={{ color: !selectedInterval ? accent : "var(--site-text-muted)" }}>
                         R$ {Number(service.price).toFixed(2).replace(".", ",")}
                       </span>
                     </button>
@@ -664,7 +670,7 @@ export default function ServicoDetailPage() {
                       style={{
                         borderColor: selectedInterval === interval.value ? "#3B82F6" : "rgba(255,255,255,0.1)",
                         backgroundColor: selectedInterval === interval.value ? "rgba(59,130,246,0.15)" : "rgba(255,255,255,0.02)",
-                        color: selectedInterval === interval.value ? "#60A5FA" : "#aaa",
+                        color: selectedInterval === interval.value ? "#60A5FA" : "var(--site-text-muted)",
                       }}
                     >
                       <span className="flex items-center gap-2">
@@ -672,7 +678,7 @@ export default function ServicoDetailPage() {
                         {interval.label}
                       </span>
                       {interval.price ? (
-                        <span style={{ color: selectedInterval === interval.value ? "#60A5FA" : "#888" }}>
+                        <span style={{ color: selectedInterval === interval.value ? "#60A5FA" : "var(--site-text-muted)" }}>
                           R$ {Number(interval.price).toFixed(2).replace(".", ",")}
                         </span>
                       ) : null}
@@ -688,23 +694,23 @@ export default function ServicoDetailPage() {
                 onClick={handleSchedule}
                 className="group/btn relative flex w-full items-center justify-center gap-3 rounded-xl py-4 text-sm font-bold text-white transition-all duration-300"
                 style={{
-                  background: `linear-gradient(135deg, ${accent} 0%, ${accent}dd 100%)`,
-                  boxShadow: `0 6px 24px ${accent}35, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.15)`,
+                  background: `linear-gradient(135deg, ${accent} 0%, color-mix(in srgb, ${accent} 85%, black) 100%)`,
+                  boxShadow: `0 6px 24px ${accentMix(35)}, 0 1px 2px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.15)`,
                 }}
               >
                 <CalendarCheck className="h-5 w-5 group-hover/btn:scale-110 transition-transform" />
                 Agendar este Serviço
                 <ArrowLeft className="h-4 w-4 rotate-180 group-hover/btn:translate-x-0.5 transition-transform" />
               </button>
-              <p className="mt-2 text-center text-xs" style={{ color: "#666666" }}>
-                Sem compromisso — fale com um especialista
+              <p className="mt-2 text-center text-xs" style={{ color: "var(--site-text-muted)" }}>
+                Sem compromisso fale com um especialista
               </p>
             </div>
 
             {/* Divider */}
             <div className="relative my-6">
               <div className="absolute inset-0 flex items-center" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />
-              <span className="relative inline-block px-3 text-[10px] uppercase tracking-wider" style={{ color: "#444", background: "#111" }}>
+              <span className="relative inline-block px-3 text-[10px] uppercase tracking-wider" style={{ color: "var(--site-text-muted)", background: "var(--site-bg)" }}>
                 Detalhes
               </span>
             </div>
@@ -715,7 +721,7 @@ export default function ServicoDetailPage() {
                 <FileText className="h-4 w-4" style={{ color: accent }} />
                 Descrição
               </h3>
-              <p className="text-sm leading-relaxed" style={{ color: "#aaa" }}>
+              <p className="text-sm leading-relaxed" style={{ color: "var(--site-text-muted)" }}>
                 {service.description || "Sem descrição disponível para este serviço."}
               </p>
             </div>
@@ -723,16 +729,16 @@ export default function ServicoDetailPage() {
             {/* Info grid */}
             <div className="grid grid-cols-2 gap-4 pt-2">
               <div className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3">
-                <Tag className="h-5 w-5" style={{ color: "#C9A84C" }} />
+                <Tag className="h-5 w-5" style={{ color: "var(--brand-primary)" }} />
                 <div>
-                  <span className="block text-[10px] uppercase tracking-wider" style={{ color: "#666" }}>Categoria</span>
+                  <span className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--site-text-muted)" }}>Categoria</span>
                   <p className="text-sm text-white">{service.category}</p>
                 </div>
               </div>
               <div className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3">
                 <Award className="h-5 w-5" style={{ color: accent }} />
                 <div>
-                  <span className="block text-[10px] uppercase tracking-wider" style={{ color: "#666" }}>Garantia</span>
+                  <span className="block text-[10px] uppercase tracking-wider" style={{ color: "var(--site-text-muted)" }}>Garantia</span>
                   <p className="text-sm text-white">{service.badge_garantia}</p>
                 </div>
               </div>
