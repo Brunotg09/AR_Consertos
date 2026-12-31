@@ -1,6 +1,16 @@
 "use client";
 
-import { getOrCreateClientIntentId } from "@/lib/payment-intent";
+import {
+  clearClientIntentId,
+  getOrCreateClientIntentId,
+} from "@/lib/payment-intent";
+import {
+  BRAND_LABEL,
+  MP_PUBLIC_KEY,
+  detectBrand,
+  loadMpSdk,
+  resolvePaymentMethodId,
+} from "@/lib/mercadopago-client";
 
 import React, { useState, useRef, useEffect } from "react";
 import {
@@ -40,6 +50,8 @@ export interface ServicePaymentDialogProps {
   /** Alvo item de pedido: pedido + item (cobrança real sem OS — admin). */
   orderId?: string;
   orderItemId?: number;
+  /** Tipo do item alvo ("produto" | "servico"): produto exige pagamento integral. */
+  itemType?: string | null;
   serviceName: string;
   clientName?: string;
   remainingAmount: number;
@@ -58,60 +70,6 @@ export interface ServicePaymentDialogProps {
 }
 
 type TabType = "pix" | "card_tap" | "card_manual" | "cash";
-
-const PUBLIC_KEY = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY || "";
-
-/** Carrega o SDK do Mercado Pago v2 sob demanda */
-function loadMpSdk(): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const w = window as any;
-    if (w.MercadoPago) return resolve(w.MercadoPago);
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-mp-sdk="true"]'
-    );
-    if (existing) {
-      existing.addEventListener("load", () => resolve(w.MercadoPago));
-      existing.addEventListener("error", () =>
-        reject(new Error("Falha ao carregar SDK do Mercado Pago"))
-      );
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://sdk.mercadopago.com/js/v2";
-    script.async = true;
-    script.dataset.mpSdk = "true";
-    const timeout = setTimeout(() => {
-      reject(new Error("Timeout ao carregar SDK do Mercado Pago"));
-    }, 15000);
-    script.onload = () => {
-      clearTimeout(timeout);
-      resolve(w.MercadoPago);
-    };
-    script.onerror = () => {
-      clearTimeout(timeout);
-      reject(new Error("Falha ao carregar SDK do Mercado Pago"));
-    };
-    document.body.appendChild(script);
-  });
-}
-
-function detectBrand(value: string): string {
-  const n = value.replace(/\D/g, "");
-  if (/^4/.test(n)) return "visa";
-  if (/^(5[1-5]|2[2-7])/.test(n)) return "master";
-  if (/^3[47]/.test(n)) return "amex";
-  if (/^(606282|3841)/.test(n)) return "hipercard";
-  if (/^(4011|4312|4389|5041|5066|5067|5090|6277|6362|6363|65)/.test(n)) return "elo";
-  return "visa";
-}
-
-const BRAND_LABEL: Record<string, string> = {
-  visa: "Visa",
-  master: "Mastercard",
-  amex: "Amex",
-  hipercard: "Hipercard",
-  elo: "Elo",
-};
 
 /**
  * Abas de pagamento.
@@ -142,12 +100,72 @@ const GRID_COLS: Record<number, string> = {
   4: "grid-cols-4",
 };
 
+interface ManualPaymentBoxProps {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description: string;
+  buttonLabel: string;
+  note: string;
+  onNoteChange: (value: string) => void;
+  onConfirm: () => void;
+  loading: boolean;
+  disabled: boolean;
+}
+
+/**
+ * Registro manual de pagamento recebido "por fora" (sem chamar o Mercado Pago).
+ * Usado nas abas PIX, Aproximação e Cartão (somente admin — ver `registerManualPayment`).
+ */
+function ManualPaymentBox({
+  icon: Icon,
+  title,
+  description,
+  buttonLabel,
+  note,
+  onNoteChange,
+  onConfirm,
+  loading,
+  disabled,
+}: ManualPaymentBoxProps) {
+  return (
+    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 space-y-2.5">
+      <div className="flex items-start gap-2.5">
+        <Icon className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+        <div className="text-xs space-y-0.5">
+          <p className="font-semibold text-emerald-200">{title}</p>
+          <p className="text-white/50 leading-relaxed">{description}</p>
+        </div>
+      </div>
+      <Input
+        placeholder="Observação (opcional) — ex: recebido por fora"
+        value={note}
+        onChange={(e) => onNoteChange(e.target.value)}
+        className="border-white/10 bg-white/[0.04] text-white text-xs h-9"
+      />
+      <button
+        type="button"
+        onClick={onConfirm}
+        disabled={disabled || loading}
+        className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600/90 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+      >
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : (
+          <Icon className="h-4 w-4" />
+        )}
+        {buttonLabel}
+      </button>
+    </div>
+  );
+}
+
 export default function ServicePaymentDialog({
   open,
   onOpenChange,
   serviceOrderId,
   orderId,
   orderItemId,
+  itemType,
   serviceName,
   clientName,
   remainingAmount,
@@ -164,7 +182,13 @@ export default function ServicePaymentDialog({
 
   /** Alvo = item de pedido (admin cobrando sem OS) em vez de OS de serviço. */
   const targetItem = orderItemId !== undefined && orderItemId !== null;
+  /** Produto só pode ser cobrado pelo valor integral (regra do /api/mercadopago/pay). */
+  const requiresFullPayment = targetItem && itemType === "produto";
   const isPartner = mode === "partner";
+  /** Alvo da intenção de pagamento (mesma convenção do /api/mercadopago/pay). */
+  const intentTargetType = targetItem ? "order_item" : "service_order";
+  const intentTargetId = targetItem ? orderItemId! : serviceOrderId!;
+  const clearIntent = () => clearClientIntentId(intentTargetType, intentTargetId);
 
   /** Abas liberadas neste contexto (ver regra em PAYMENT_TABS). */
   const visibleTabs = PAYMENT_TABS.filter((tab) => {
@@ -187,12 +211,14 @@ export default function ServicePaymentDialog({
   const [copied, setCopied] = useState(false);
 
   // Cartão Manual
+  const [cardType, setCardType] = useState<"credit_card" | "debit_card">("credit_card");
   const [cardNumber, setCardNumber] = useState("");
   const [cardName, setCardName] = useState("");
   const [cardExpiry, setCardExpiry] = useState("");
   const [cardCvv, setCardCvv] = useState("");
   const [cardCpf, setCardCpf] = useState("");
-  const [cashNote, setCashNote] = useState("");
+  /** Observação dos registros manuais (por fora) — compartilhada entre as abas. */
+  const [manualNote, setManualNote] = useState("");
 
   // NFC Status no dispositivo
   const [hasNfcHardware, setHasNfcHardware] = useState<boolean | null>(null);
@@ -237,6 +263,7 @@ export default function ServicePaymentDialog({
         if (stopped || paidRef.current) return;
         if (paid > qrBaselineRef.current + 0.001) {
           paidRef.current = true;
+          clearIntent();
           setPaid(true);
           toast.success("Pagamento confirmado pelo Mercado Pago!");
           setTimeout(() => {
@@ -257,17 +284,40 @@ export default function ServicePaymentDialog({
   }, [open, qrCode, onPaid, onOpenChange]);
 
   const parsedAmount = Number(amount.replace(",", "."));
-  const isValidAmount = parsedAmount > 0 && parsedAmount <= remainingAmount + 0.01;
+  const validNumber = Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const exceedsRemaining = validNumber && parsedAmount > remainingAmount + 0.01;
+  const isValidAmount = validNumber && !exceedsRemaining;
+  const amountError = !validNumber
+    ? "Informe um valor válido."
+    : exceedsRemaining
+    ? "Valor maior que o restante a pagar."
+    : null;
+  // Produto via Mercado Pago (PIX/cartão) exige valor integral; registro manual
+  // "por fora" aceita parcial (a RPC marca o item como pago_parcial).
+  const productNeedsFull =
+    requiresFullPayment &&
+    isValidAmount &&
+    Math.abs(parsedAmount - remainingAmount) > 0.01;
+  const isMpAmountValid = isValidAmount && !productNeedsFull;
+  const mpAmountError = productNeedsFull
+    ? "Produtos devem ser pagos no valor integral."
+    : amountError;
 
   /** Payload comum da cobrança: item de pedido (sem OS) ou OS de serviço. */
   const chargePayload = (method: string, extra?: Record<string, unknown>) => ({
     ...(targetItem
       ? { orderItemId, paymentMethod: method }
       : { serviceOrderId, paymentMethod: method }),
-    // Mesma intenção em retries/duplo clique: o MP não cobra duas vezes.
-    clientIntentId: targetItem
-      ? getOrCreateClientIntentId("order_item", orderItemId!)
-      : getOrCreateClientIntentId("service_order", serviceOrderId!),
+    // Mesma intenção em retries/duplo clique do MESMO valor+método; se o
+    // valor mudar (cobrança parcial) ou o método (PIX→cartão), o helper
+    // gera uma nova intenção — evita o MP replayar a cobrança anterior.
+    clientIntentId: getOrCreateClientIntentId(
+      intentTargetType,
+      intentTargetId,
+      undefined,
+      parsedAmount,
+      method
+    ),
     amount: parsedAmount,
     ...extra,
   });
@@ -280,12 +330,14 @@ export default function ServicePaymentDialog({
     setQrCode(null);
     setQrBase64(null);
     setCopied(false);
+    setCardType("credit_card");
     setCardNumber("");
     setCardName("");
     setCardExpiry("");
     setCardCvv("");
     setCardCpf("");
-    setCashNote("");
+    setManualNote("");
+    setActiveTab("pix");
   };
 
   const handleOpenChange = (v: boolean) => {
@@ -293,10 +345,17 @@ export default function ServicePaymentDialog({
     onOpenChange(v);
   };
 
+  // Estado sempre limpo ao abrir/trocar de alvo: fechamentos programáticos
+  // (após pagamento) chamam onOpenChange direto e não passam por handleOpenChange.
+  useEffect(() => {
+    if (open) reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, orderItemId, serviceOrderId]);
+
   // 1. Processar PIX
   const payPix = async () => {
-    if (!isValidAmount) {
-      toast.error("Informe um valor válido.");
+    if (!isMpAmountValid) {
+      toast.error(mpAmountError || "Informe um valor válido.");
       return;
     }
     setLoading(true);
@@ -316,7 +375,23 @@ export default function ServicePaymentDialog({
         setQrCode(data.qrCode);
         setQrBase64(data.qrCodeBase64 || null);
         toast.info("QR Code PIX gerado com sucesso!");
+        return;
       }
+      // Intenção já aprovada (ex.: pagamento anterior confirmado): não há QR.
+      if (data.status === "approved" || data.reused) {
+        clearIntent();
+        setPaid(true);
+        toast.success("Pagamento aprovado!");
+        setTimeout(() => {
+          onPaid?.();
+          onOpenChange(false);
+        }, 1500);
+        return;
+      }
+      toast.error(
+        data?.error ||
+          "Mercado Pago não retornou o QR Code PIX. Tente novamente."
+      );
     } catch {
       toast.error("Erro de conexão ao gerar PIX");
     } finally {
@@ -338,11 +413,11 @@ export default function ServicePaymentDialog({
 
   // 2. Processar Cartão Manual (Inserir dados)
   const payCardManual = async () => {
-    if (!isValidAmount) {
-      toast.error("Informe um valor válido.");
+    if (!isMpAmountValid) {
+      toast.error(mpAmountError || "Informe um valor válido.");
       return;
     }
-    if (parsedAmount < remainingAmount - 0.01) {
+    if (cardType === "credit_card" && parsedAmount < remainingAmount - 0.01) {
       toast.error("Cartão de crédito exige o valor integral.");
       return;
     }
@@ -372,12 +447,12 @@ export default function ServicePaymentDialog({
     setLoading(true);
     try {
       const MP = await loadMpSdk();
-      if (!PUBLIC_KEY) {
+      if (!MP_PUBLIC_KEY) {
         toast.error("Chave pública do Mercado Pago não configurada.");
         return;
       }
-      const mp = new MP(PUBLIC_KEY, { locale: "pt-BR" });
-      const pmId = detectBrand(digits);
+      const mp = new MP(MP_PUBLIC_KEY, { locale: "pt-BR" });
+      const pmId = await resolvePaymentMethodId(mp, digits, cardType);
 
       const tokenRes = await mp.createCardToken({
         cardNumber: digits,
@@ -399,10 +474,11 @@ export default function ServicePaymentDialog({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          chargePayload("credit_card", {
+          chargePayload(cardType, {
             cardToken,
             cardPaymentMethodId: pmId,
             installments: 1,
+            payerCpf: cardCpf.replace(/\D/g, ""),
           })
         ),
       });
@@ -413,16 +489,17 @@ export default function ServicePaymentDialog({
       }
 
       if (data.status === "approved") {
+        clearIntent();
         setPaid(true);
         toast.success("Pagamento aprovado!");
         setTimeout(() => {
           onPaid?.();
-          onOpenChange(false);
+          handleOpenChange(false);
         }, 1500);
       } else {
         toast.info("Pagamento em análise pelo Mercado Pago.");
         onPaid?.();
-        onOpenChange(false);
+        handleOpenChange(false);
       }
     } catch (e: any) {
       toast.error(e?.message || "Erro ao processar cartão.");
@@ -431,51 +508,91 @@ export default function ServicePaymentDialog({
     }
   };
 
-  // 3. Registrar Dinheiro Físico / Manual
-  const payCashManual = async () => {
+  // 3. Registro manual de pagamento recebido por fora (sem Mercado Pago)
+  //    O método é o do banco: order_items/service_orders só aceitam
+  //    'dinheiro' | 'pix' | 'cartao'. Aproximação e Cartão viram 'cartao'.
+  const registerManualPayment = async (
+    method: "pix" | "cartao" | "dinheiro",
+    defaultNote: string,
+    successMessage: string
+  ) => {
     if (!isValidAmount) {
-      toast.error("Informe um valor válido.");
+      toast.error(amountError || "Informe um valor válido.");
       return;
     }
     setLoading(true);
     try {
+      const note = manualNote.trim() || defaultNote;
       if (targetItem) {
         // Item de pedido: crédito atômico no próprio item (mesma RPC do webhook)
         const { data, error } = await supabase.rpc("credit_order_item_payment", {
           p_order_item_id: orderItemId,
           p_amount: parsedAmount,
-          p_method: "dinheiro",
+          p_method: method,
           p_mp_payment_id: null,
-          p_note: cashNote || "Recebido em dinheiro",
+          p_note: note,
         });
         if (error) throw error;
         const result = data as { ok?: boolean; error?: string } | null;
         if (result && result.ok === false) {
-          throw new Error(result.error || "Erro ao registrar pagamento em dinheiro.");
+          throw new Error(result.error || "Erro ao registrar o pagamento.");
         }
-        setPaid(true);
-        toast.success("Pagamento em dinheiro registrado com sucesso!");
       } else {
         const { error } = await supabase.rpc("register_so_payment", {
           p_service_order_id: serviceOrderId,
           p_amount: parsedAmount,
-          p_method: "dinheiro",
-          p_note: cashNote || "Pagamento presencial em dinheiro",
+          p_method: method,
+          p_note: note,
         });
         if (error) throw error;
-        setPaid(true);
-        toast.success("Pagamento em dinheiro registrado com sucesso!");
       }
+      clearIntent();
+      setPaid(true);
+      toast.success(successMessage);
       setTimeout(() => {
         onPaid?.();
-        onOpenChange(false);
+        handleOpenChange(false);
       }, 1500);
     } catch (e: any) {
-      toast.error(e?.message || "Erro ao registrar pagamento em dinheiro.");
+      toast.error(e?.message || "Erro ao registrar o pagamento.");
     } finally {
       setLoading(false);
     }
   };
+
+  // 3a. PIX recebido por fora
+  const payPixManual = () =>
+    registerManualPayment(
+      "pix",
+      targetItem ? "Recebido por fora (PIX)" : "Pagamento PIX recebido por fora",
+      "Pagamento PIX registrado com sucesso!"
+    );
+
+  // 3b. Cartão por aproximação recebido por fora
+  const payCardTapManual = () =>
+    registerManualPayment(
+      "cartao",
+      targetItem
+        ? "Recebido por fora (Aproximação)"
+        : "Pagamento por aproximação recebido por fora",
+      "Pagamento no cartão registrado com sucesso!"
+    );
+
+  // 3c. Cartão (maquininha/link externo) recebido por fora
+  const payCardManualOffline = () =>
+    registerManualPayment(
+      "cartao",
+      targetItem ? "Recebido por fora (Cartão)" : "Pagamento em cartão recebido por fora",
+      "Pagamento no cartão registrado com sucesso!"
+    );
+
+  // 3d. Registrar Dinheiro Físico / Manual
+  const payCashManual = () =>
+    registerManualPayment(
+      "dinheiro",
+      targetItem ? "Recebido em dinheiro" : "Pagamento presencial em dinheiro",
+      "Pagamento em dinheiro registrado com sucesso!"
+    );
 
   const copyClientPayLink = () => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -563,7 +680,7 @@ export default function ServicePaymentDialog({
           </div>
         ) : (
           <div className="p-5 space-y-4">
-            {/* Seletor de Valor (se parcial permitido) */}
+            {/* Seletor de Valor (parcial permitido; produto via MP exige integral) */}
             <div className="space-y-1">
               <Label className="text-xs text-white/60">Valor a ser cobrado agora (R$)</Label>
               <Input
@@ -572,9 +689,23 @@ export default function ServicePaymentDialog({
                 min="0.01"
                 max={remainingAmount}
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  // QR de outro valor não pode continuar visível.
+                  if (qrCode) {
+                    setQrCode(null);
+                    setQrBase64(null);
+                    setCopied(false);
+                  }
+                }}
                 className="border-white/10 bg-white/[0.04] text-white font-medium"
               />
+              {requiresFullPayment && (
+                <p className="text-[11px] text-amber-300/80">
+                  PIX e Cartão pelo Mercado Pago exigem o valor integral. O registro
+                  manual por fora aceita valor parcial.
+                </p>
+              )}
             </div>
 
             {/* Abas de Método — conforme contexto (ver PAYMENT_TABS) */}
@@ -644,7 +775,7 @@ export default function ServicePaymentDialog({
                     <button
                       type="button"
                       onClick={payPix}
-                      disabled={loading || !isValidAmount}
+                      disabled={loading || !isMpAmountValid}
                       className="btn-premium-red mx-auto flex items-center justify-center gap-2 px-6 py-2.5 text-sm font-semibold"
                     >
                       {loading ? (
@@ -655,6 +786,20 @@ export default function ServicePaymentDialog({
                       Gerar QR Code PIX
                     </button>
                   </div>
+                )}
+
+                {!isPartner && (
+                  <ManualPaymentBox
+                    icon={QrCode}
+                    title="Recebimento por fora (PIX)"
+                    description="O cliente já pagou o PIX por outra chave ou maquininha? Registre o valor recebido sem gerar cobrança no Mercado Pago."
+                    buttonLabel="Registrar PIX recebido por fora"
+                    note={manualNote}
+                    onNoteChange={setManualNote}
+                    onConfirm={payPixManual}
+                    loading={loading}
+                    disabled={!isValidAmount}
+                  />
                 )}
               </div>
             )}
@@ -728,12 +873,60 @@ export default function ServicePaymentDialog({
                     </button>
                   </div>
                 </div>
+
+                {!isPartner && (
+                  <ManualPaymentBox
+                    icon={Radio}
+                    title="Recebimento por fora (Aproximação)"
+                    description="Já recebeu o cartão por aproximação em outra maquininha? Registre o pagamento manualmente, sem chamar o Mercado Pago."
+                    buttonLabel="Registrar recebido por fora"
+                    note={manualNote}
+                    onNoteChange={setManualNote}
+                    onConfirm={payCardTapManual}
+                    loading={loading}
+                    disabled={!isValidAmount}
+                  />
+                )}
               </div>
             )}
 
             {/* Conteúdo da Aba 3: Cartão Manual (Inserir dados) — NUNCA no parceiro */}
             {activeTab === "card_manual" && !isPartner && (
               <div className="space-y-3 py-1">
+                <div className="space-y-1">
+                  <Label className="text-xs text-white/60">Tipo de cartão</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { id: "credit_card", label: "Crédito" },
+                        { id: "debit_card", label: "Débito" },
+                      ] as const
+                    ).map((opt) => {
+                      const selected = cardType === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={loading}
+                          onClick={() => setCardType(opt.id)}
+                          className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-all disabled:opacity-50 ${
+                            selected
+                              ? "border-[#C9A84C] bg-[#C9A84C]/15 text-[#E8D48A]"
+                              : "border-white/10 bg-white/[0.03] text-white/60 hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {cardType === "credit_card" && parsedAmount < remainingAmount - 0.01 && (
+                    <p className="text-[10px] text-amber-300">
+                      Crédito exige o valor integral restante. Para pagamento parcial use PIX ou débito.
+                    </p>
+                  )}
+                </div>
+
                 <div className="space-y-1">
                   <Label className="text-xs text-white/60">Número do cartão</Label>
                   <div className="relative">
@@ -819,7 +1012,7 @@ export default function ServicePaymentDialog({
                 <button
                   type="button"
                   onClick={payCardManual}
-                  disabled={loading || !isValidAmount}
+                  disabled={loading || !isMpAmountValid}
                   className="btn-premium-red w-full flex items-center justify-center gap-2 py-2.5 text-xs font-semibold mt-2"
                 >
                   {loading ? (
@@ -829,6 +1022,18 @@ export default function ServicePaymentDialog({
                   )}
                   Processar Pagamento (R$ {parsedAmount.toFixed(2).replace(".", ",")})
                 </button>
+
+                <ManualPaymentBox
+                  icon={CreditCard}
+                  title="Recebimento por fora (Cartão)"
+                  description="O cliente já pagou no cartão por outra maquininha ou link? Registre o pagamento manualmente, sem preencher os dados do cartão."
+                  buttonLabel="Registrar cartão recebido por fora"
+                  note={manualNote}
+                  onNoteChange={setManualNote}
+                  onConfirm={payCardManualOffline}
+                  loading={loading}
+                  disabled={!isValidAmount}
+                />
               </div>
             )}
 
@@ -842,8 +1047,8 @@ export default function ServicePaymentDialog({
                   <Label className="text-xs text-white/60">Observação (opcional)</Label>
                   <Input
                     placeholder="Ex: Recebido em espécie na conclusão da visita"
-                    value={cashNote}
-                    onChange={(e) => setCashNote(e.target.value)}
+                    value={manualNote}
+                    onChange={(e) => setManualNote(e.target.value)}
                     className="border-white/10 bg-white/[0.04] text-white text-xs"
                   />
                 </div>

@@ -52,6 +52,7 @@ import {
   type PeriodOption,
   type StatusFilter
 } from "@/lib/orders-filters";
+import { isPaymentStatusPaid, isPaymentStatusPartial } from "@/lib/order-status";
 import { mapServiceToPartnerCategory } from "@/lib/partner-utils";
 import { supabase, withTimeout } from "@/lib/supabase";
 import { format, parse } from "date-fns";
@@ -69,6 +70,7 @@ import {
   Clock,
   CreditCard,
   DollarSign,
+  FileText,
   LayoutGrid,
   Mail,
   Package,
@@ -84,6 +86,7 @@ import {
   Wrench,
   X
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -1916,6 +1919,16 @@ export default function PedidosPage() {
                       {getStatusLabel(order.status)}
                     </span>
 
+                    <Link
+                      href={`/private/orcamento-os?orderId=${order.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Gerar Orçamento / OS em PDF com este pedido"
+                      className="flex items-center gap-1 rounded-lg bg-[#1B3A57]/60 px-2.5 py-1 text-xs font-medium text-sky-200 transition-colors hover:bg-[#1B3A57]"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      <span className="hidden md:inline">PDF</span>
+                    </Link>
+
                     <button className="text-white/50 transition-transform">
                       {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                     </button>
@@ -2010,9 +2023,10 @@ export default function PedidosPage() {
                           (item.status === "concluido" && item.item_type === "servico") ||
                           (itemSO && itemSO.status === "completed");
                         // Payment status: use OS payment_status for items with OS, else order_item
+                        // (OS usa 'paid'/'partial' em inglês; item usa 'pago'/'pago_parcial')
                         const paymentStatus = itemSO ? itemSO.payment_status : item.payment_status;
-                        const isPaid = paymentStatus === "paid";
-                        const isPartial = paymentStatus === "partial" || paymentStatus === "pago_parcial";
+                        const isPaid = isPaymentStatusPaid(paymentStatus);
+                        const isPartial = isPaymentStatusPartial(paymentStatus);
                         const inPartnerFlow = !!(item.partner_id || item.service_order_id);
                         const partnerSoLabel = itemSO
                           ? { offered: "Ofertado", accepted: "Aceito", in_progress: "Em andamento", completed: "Concluído", pending: "Aguardando", expired: "Expirado", cancelled: "Cancelado" }[itemSO.status] || itemSO.status
@@ -2352,6 +2366,13 @@ export default function PedidosPage() {
                           <Printer className="h-4 w-4" />
                           <span className="hidden sm:inline">O.S. Geral</span>
                         </button>
+                        <Link
+                          href={`/private/orcamento-os?orderId=${order.id}`}
+                          className="flex items-center gap-1 rounded-lg bg-[#1B3A57]/40 px-3 py-2 text-sm text-sky-300 hover:bg-[#1B3A57]/60"
+                        >
+                          <FileText className="h-4 w-4" />
+                          <span className="hidden sm:inline">Orçamento PDF</span>
+                        </Link>
                         <button
                           onClick={() => openDeleteOrderDialog(order)}
                           className="flex items-center gap-1 rounded-lg bg-[#E30613]/10 px-3 py-2 text-sm text-[#E30613] hover:bg-[#E30613]/20"
@@ -3009,6 +3030,7 @@ export default function PedidosPage() {
           onOpenChange={setPaymentDialogOpen}
           orderId={selectedOrder.id}
           orderItemId={selectedItem.id}
+          itemType={selectedItem.item_type}
           serviceName={selectedItem.item_name}
           clientName={selectedOrder.cliente?.nome}
           remainingAmount={Math.max(

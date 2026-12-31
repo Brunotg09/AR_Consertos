@@ -45,15 +45,33 @@ export function usePushNotification() {
           new Promise((resolve) => setTimeout(resolve, 3000)),
         ]);
 
+        const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+        let applicationServerKey: BufferSource | undefined;
+        if (vapidKey) {
+          const padding = "=".repeat((4 - (vapidKey.length % 4)) % 4);
+          const base64 = (vapidKey + padding).replace(/-/g, "+").replace(/_/g, "/");
+          const rawData = window.atob(base64);
+          const outputArray = new Uint8Array(rawData.length);
+          for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+          applicationServerKey = outputArray as unknown as BufferSource;
+        }
+
         const sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || undefined,
+          applicationServerKey,
         });
         const json = sub.toJSON();
         const token = JSON.stringify(json);
         if (json.endpoint) {
           await supabase.from("push_subscriptions").upsert(
-            { user_id: user.id, token, platform: "web", last_used_at: new Date().toISOString() },
+            {
+              user_id: user.id,
+              token,
+              subscription: json,
+              platform: "web",
+              updated_at: new Date().toISOString(),
+              last_used_at: new Date().toISOString(),
+            },
             { onConflict: "user_id,token" }
           );
         }

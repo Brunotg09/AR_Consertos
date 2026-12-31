@@ -1,5 +1,6 @@
 "use client";
 
+import NotificationsBell from "@/components/admin/NotificationsBell";
 import { getSessionSafe, supabase, withTimeout } from "@/lib/supabase";
 import { User } from "@supabase/supabase-js";
 import {
@@ -15,6 +16,7 @@ import {
   Package,
   RefreshCw,
   Search,
+  Settings,
   ShoppingBag,
   Sparkles,
   Users,
@@ -25,8 +27,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import NotificationsBell from "@/components/admin/NotificationsBell";
-import { Settings } from "lucide-react";
 
 const adminNavLinks: { href: string; label: string; icon: React.ComponentType<{ className?: string }>; disabled?: boolean; badge?: boolean; superOnly?: boolean }[] = [
   { href: "/private/dashboard", label: "Dashboard", icon: LayoutDashboard },

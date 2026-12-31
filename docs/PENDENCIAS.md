@@ -2,7 +2,120 @@
 
 > Documento de acompanhamento do que **falta fazer** para colocar em produção,
 > melhorar o SEO e implementar as regras de negócio.
-> **Atualizado em:** 01/12/2026
+> **Atualizado em:** 30/12/2026
+
+---
+
+## 💳 PIX + cartão em todos os fluxos (30/12) — código corrigido, SQL aguardando
+
+Ajustes para PIX e cartão (crédito/débito) funcionarem no **carrinho/checkout**,
+**histórico** e **painel admin de pedidos/itens**, mantendo os registros manuais
+“por fora” sem chamada ao Mercado Pago.
+
+**Código já corrigido e validado:** encoding ✅ · typecheck ✅ · 319 testes
+unitários ✅ · build ✅.
+
+- [x] `notification_url` só é enviada quando existe HTTPS válido (`MP_WEBHOOK_URL`
+  ou URL pública da Vercel). Em `localhost` sem túnel o PIX é criado **sem**
+  `notification_url` — o Mercado Pago aceita; não envia mais erro 400.
+- [x] Cartão envia `payment_method_id` resolvido pelo BIN com filtro
+  `credit_card`/`debit_card`; tokenização exige CPF do titular.
+- [x] `detectBrand` corrige o BIN Mastercard de teste `5031...` sem confundir
+  com Elo `5067...` (débito de teste).
+- [x] Admin (`ServicePaymentDialog`) ganhou seleção **Crédito/Débito** no cartão,
+  além de PIX e registros manuais já existentes.
+- [x] Produtos continuam exigindo pagamento integral via Mercado Pago; parcial só
+  por registro manual “por fora”.
+- [x] **Idempotência por método de pagamento**: PIX e cartão do mesmo
+      alvo+valor agora geram intenções/chaves distintas no cliente. Antes,
+      trocar de PIX para cartão no MESMO valor fazia o Mercado Pago devolver
+      o PIX pendente (mesmo `paymentId`, HTTP 200) em vez de criar a cobrança
+      do cartão — era o "APRO não aprovava, ficou em análise" (bug real de
+      30/12, reproduzido nos logs).
+- [x] **Desconto no preço autoritativo**: checkout, histórico,
+      `/api/mercadopago/pay` e o trigger `enforce_authoritative_order_item_price`
+      passam a aplicar `products.discount_percentage` (helper
+      `effectiveProductPrice`). Antes, produto com desconto era cobrado a
+      mais: R$ 68 com 8% off × 2 → pedido R$ 125,12, cobrança R$ 136,00.
+- [x] Pagador do MP = e-mail real do usuário logado, em TEST e em produção.
+      **Descoberta empírica (erro MP 2034 "Invalid users involved", 30/12):** em
+      conta REAL com credencial `TEST-`, pagador `@testuser.com` é **recusado**
+      (400); e-mail normal funciona — inclusive o do próprio vendedor (validado
+      com PIX de diagnóstico, depois cancelado). O `@testuser.com` só seria
+      exigido numa conta de vendedor de teste ("Contas de teste", credenciais
+      `APP_USR-`), o que não é o caso deste projeto.
+- [x] Intenção de pagamento reutilizada apenas para o **mesmo alvo + mesmo valor
+  + mesmo método** (PIX→cartão no mesmo valor gera chave nova — antes o MP
+  replayava o PIX pendente na cobrança do cartão); depois de
+  aprovado/registrado, a intenção é limpa no navegador.
+- [x] **Checkout limpa o carrinho no ato da criação do pedido** (antes os itens
+  ficavam no localStorage e se misturavam a uma compra nova, criando
+  pedidos duplicados/mistos). O pedido pendente continua pagável pelo
+  histórico, e a tela de "carrinho vazio" não engole mais o modal de
+  pagamento pendente.
+- [x] **Restore do pagamento pendente recalcula o valor** a partir de
+  `products` + desconto (valor persistido em sessões antigas não é mais
+  usado cru).
+- [x] **Cliente pode cancelar pedido simples no histórico** (botão "Cancelar
+  pedido" com confirmação em 2 passos): RPC `cancel_own_order` revalida
+  dono + status pendente + sem pagamentos + sem OS; o cancelamento devolve
+  o estoque via trigger. Migration `20261230000002_cancel_own_order.sql`.
+- [x] Botão **X** no modal de pagamento do checkout (saída = "pagar depois";
+  pedido fica pendente e pagável pelo histórico).
+
+### 🧪 Como testar agora (modo TEST)
+
+1. Use no `.env` local **e** nas Environment Variables da Vercel, sempre do
+   **mesmo app e mesmo ambiente**:
+   - `MP_ACCESS_TOKEN=TEST-...`
+   - `NEXT_PUBLIC_MP_PUBLIC_KEY=TEST-...`
+   - `MP_WEBHOOK_SECRET=...` (secret do webhook no modo de teste da aplicação)
+   - opcional: `MP_WEBHOOK_URL=https://seu-dominio-ou-vercel/app/api/mercadopago/webhook`
+2. Depois de alterar `NEXT_PUBLIC_MP_PUBLIC_KEY`, faça **redeploy** na Vercel:
+   essa chave é embutida no bundle do navegador.
+3. Cartões de teste do Mercado Pago (o nome decide o resultado):
+   - Crédito Mastercard: `5480 8328 0103 3311` · CVV `123` · validade `11/30`
+     · titular `APRO` · CPF `12345678909` → aprovado.
+   - Crédito Visa: `4235 6477 2802 5682` · mesmos dados → aprovado.
+   - Débito Elo: `5067 7667 8388 8311` · mesmos dados → aprovado.
+   - Use `OTHE` no titular para simular recusa.
+4. **PIX em modo TEST**: a criação do QR/copia-e-cola deve funcionar, mas a
+   Payments API legada não permite aprovar o QR de teste pelo app do banco.
+   Valide geração/cópia/QR e a persistência da intenção; para ver PIX aprovado
+   e webhook creditando o saldo, faça um PIX pequeno de verdade depois de trocar para
+   as chaves de produção.
+5. Em localhost sem túnel HTTPS o webhook não chega ao servidor. Use a Vercel ou
+   um túnel HTTPS em `MP_WEBHOOK_URL`. Cartão aprovado no MP entra por crédito
+   síncrono mesmo sem webhook; PIX depende de webhook/consulta.
+
+### ⚠️ Troca para produção
+
+- [ ] Gerar/ativar as credenciais de produção (`APP_USR-...`) da mesma aplicação.
+- [ ] Substituir `MP_ACCESS_TOKEN` e `NEXT_PUBLIC_MP_PUBLIC_KEY` no `.env` e na
+  Vercel; fazer redeploy após a Public Key.
+- [ ] Confirmar `MP_WEBHOOK_SECRET` do **modo produção** no painel do MP e na
+  Vercel. O webhook agora **falha fechado**: sem segredo válido ele rejeita.
+- [ ] Cadastrar o webhook no painel do MP (modo produção) para
+  `https://ar-consertos.vercel.app/api/mercadopago/webhook`, com o tópico
+  **Pagamentos**.
+- [ ] Fazer um PIX/cartão pequenos em produção e conferir no painel admin se o
+  saldo/`amount_paid` ficou correto.
+
+### 🗄️ SQL novo pendente
+
+- [ ] **Aplicar** `supabase/migrations/20261230000000_manual_payments_ledger.sql`
+  depois das migrations de pagamentos T2/T3. Ela:
+  - cria `order_items.remaining_amount` (coluna já referida por
+    `so_sync_order_item`/`record_payment_event`, mas ausente da migration
+    original);
+  - faz pagamentos manuais e o crédito síncrono do MP entrarem no ledger
+    `payment_events`, evitando que um webhook posterior sobrescreva um pagamento
+    “por fora” registrado antes.
+- [ ] **Aplicar** `supabase/migrations/20261230000001_enforce_order_item_price_discount.sql`
+  — o trigger do preço autoritativo passa a aplicar `discount_percentage`
+  (mesmo preço da vitrine). **Obrigatória antes de testar checkout de produto
+  com desconto**: sem ela, o item nasce com o preço base e o checkout diverge
+  da rota de pagamento (“Produtos devem ser pagos no valor integral”).
 
 ---
 
@@ -129,7 +242,10 @@ Plano: `docs/superpowers/plans/2026-11-30-pagamentos-regras-negocio.md`.
       1. `20261201021526_pagamentos_regras_negocio.sql` (T2 — aborta listando
          IDs se houver mais de uma assinatura vigente por parceiro);
       2. `20261201144125_payment_event_rpc.sql` (T3);
-      3. `20261201173000_preapproval_ativacao_carencia.sql` (T5/T7/T10).
+      3. `20261230000000_manual_payments_ledger.sql` (manual + MP no mesmo alvo);
+      4. `20261230000001_enforce_order_item_price_discount.sql` (preço com desconto);
+      5. `20261230000002_cancel_own_order.sql` (cancelamento pelo cliente);
+      6. `20261201173000_preapproval_ativacao_carencia.sql` (T5/T7/T10).
       Roteiro + smoke checks: `docs/HOMOLOGACAO.md` §8.
 - [ ] **pgTAP pendente de Docker:** `supabase test db` com
       `homologacao_segura_test.sql` (47 asserções) e
@@ -143,7 +259,7 @@ Plano: `docs/superpowers/plans/2026-11-30-pagamentos-regras-negocio.md`.
 - [ ] **Rodar os 47 + 26 testes pgTAP** (Docker parado — única pendência da homologação).
 - [x] **Reembolso / chargeback / inadimplência** — implementados em 01/12 (T7–T9); faltam aplicar os SQLs e o smoke check.
 - [x] **Regra de trial e transição promocional** — implementadas em 01/12 (T5/T6); faltam aplicar os SQLs e o smoke check.
-- [ ] **Aplicar as 3 migrations de pagamentos** (ordem no `docs/HOMOLOGACAO.md` §8) + smoke checks.
+- [ ] **Aplicar as 6 migrations de pagamentos** (ordem no `docs/HOMOLOGACAO.md` §8) + smoke checks.
 - [ ] **Cron na Vercel:** confirmar `CRON_SECRET` setado (o cron `/api/cron/billing-daily` retorna 401 sem ele).
 - [ ] Rate limit distribuído (hoje em memória por instância).
 - [ ] E2E de pagamento em banco de homologação.
@@ -188,7 +304,7 @@ Rodamos build + revisão completa (segurança e performance) antes do deploy. **
 
 ## 🔧 O que foi feito em 13/10 (sessão de correções)
 
-- **Webhook Mercado Pago com validação HMAC** — `/api/mercadopago/webhook` agora verifica o `x-signature` (HMAC-SHA256, comparação de tempo constante) via `MP_WEBHOOK_SECRET`. Sem a env, só loga warning (não trava teste).
+- **Webhook Mercado Pago com validação HMAC** — `/api/mercadopago/webhook` agora verifica o `x-signature` (HMAC-SHA256, comparação de tempo constante) via `MP_WEBHOOK_SECRET`. Sem a env válida, o webhook **falha fechado** (rejeita a notificação).
 - **Split de comissão via OAuth do parceiro** — `/callback` salva `access_token`/`refresh_token` em `partner_mp_tokens` (tabela nova, fechada a clientes via service_role); `/pay` usa `application_fee` + `collector_id`. Migration nova: `20261013000001_add_partner_mp_oauth_token.sql` (**ainda não aplicada**).
 - **`payment_method` sincronizado** — `/pay` e webhook atualizam `orders.payment_method` e `order_items.payment_method` com o método realmente usado no modal (antes divergia da escolha do checkout).
 - **Botão "Cancelar pedido e voltar ao carrinho" removido do modal** — a única saída é "Pagar depois" (pedido fica pendente). Cancelamento/apagar só pelo painel admin.
@@ -222,14 +338,14 @@ Rodamos build + revisão completa (segurança e performance) antes do deploy. **
 
 **⚠️ Ainda falta (produção / runtime):**
 - [ ] `NEXT_PUBLIC_MP_PUBLIC_KEY` — Public Key da app (painel → Suas integrações → credenciais). **Sem ela o cartão não tokeniza** (linha já adicionada ao `.env`, só colar o valor). Repetir no Vercel.
-- [ ] **`MP_WEBHOOK_SECRET`** — secret do webhook (painel MP → Webhooks → "Webhook secret"). Já está no `.env` local; **replicar no Vercel**. Sem ele, o webhook não valida assinatura (só loga warning).
+- [ ] **`MP_WEBHOOK_SECRET`** — secret do webhook (painel MP → Webhooks → "Webhook secret"). Já está no `.env` local; **replicar no Vercel**. Sem ele válido, o webhook **falha fechado** e rejeita a notificação.
 - [ ] Trocar todas as chaves de teste por **produção** (`APP_USR-...`) no `.env` **e** nas Environment Variables do Vercel
 - [ ] **Ativar a conta MP para receber pagamentos** — hoje `billing.allow=false` com código `address_pending` (conta pessoal sem endereço confirmado). **Nenhum pagamento passa até completar a ativação no painel MP**
 - [ ] **Webhook do Mercado Pago** — cadastrar no painel (modo teste) apontando para `https://ar-consertos.vercel.app/api/mercadopago/webhook`, marcar **só "Pagamentos"** (a rota ignora `type !== "payment"`)
 - [ ] Confirmar que a conta MP está **verificada** (credenciais de produção só aparecem depois do CPF/CNPJ confirmado; senão, usar sandbox)
 
 **✅ Pendências do código MP — CORRIGIDAS EM 13/10:**
-- [x] **Webhook com validação HMAC** — a rota `/api/mercadopago/webhook` agora verifica o `x-signature` (HMAC-SHA256 do manifest `id:[data.id];request-id:[x-request-id];ts:[ts];`) usando `MP_WEBHOOK_SECRET`, em comparação de tempo constante. **Requer `MP_WEBHOOK_SECRET` no `.env`/Vercel** (sem ela, só loga warning e aceita — para não travar teste). O secret é o "Webhook secret" do painel MP (ao cadastrar o webhook).
+- [x] **Webhook com validação HMAC** — a rota `/api/mercadopago/webhook` agora verifica o `x-signature` (HMAC-SHA256 do manifest `id:[data.id];request-id:[x-request-id];ts:[ts];`) usando `MP_WEBHOOK_SECRET`, em comparação de tempo constante. **Requer `MP_WEBHOOK_SECRET` no `.env`/Vercel** (sem ela válida, falha fechado). O secret é o "Webhook secret" do painel MP (ao cadastrar o webhook).
 - [x] **Split de comissão (parceiros)** — o `/callback` agora salva o `access_token`/`refresh_token` do vendedor em `partner_mp_tokens` (tabela nova, fechada p/ clientes via service_role). O `/pay` usa `application_fee` + `collector_id` (id do vendedor via OAuth) com o token da plataforma, mantendo o webhook funcional. **Requer a migration `20261013000001` + conta MP ativada + parceiro conectado via OAuth.**
 
 ### 1.2 Supabase
@@ -349,7 +465,7 @@ Cobrança automática no checkout. **Regra de negócio:**
 - [ ] **Ativar a conta MP** para receber (ver 1.1) e testar ponta a ponta (PIX + cartão) com pedido real
 
 **✅ Pendências do código MP — CORRIGIDAS EM 13/10:**
-- [x] **Webhook com validação HMAC** — a rota verifica o `x-signature` (HMAC-SHA256, comparação de tempo constante) via `MP_WEBHOOK_SECRET`. **Requer setar `MP_WEBHOOK_SECRET`** (o "Webhook secret" do painel MP) no `.env`/Vercel — sem ela, só loga warning (não trava o teste).
+- [x] **Webhook com validação HMAC** — a rota verifica o `x-signature` (HMAC-SHA256, comparação de tempo constante) via `MP_WEBHOOK_SECRET`. **Requer setar `MP_WEBHOOK_SECRET`** (o "Webhook secret" do painel MP) no `.env`/Vercel — sem ela válida, o webhook falha fechado.
 - [x] **Split de comissão (parceiros)** — o `/callback` salva `access_token`/`refresh_token` em `partner_mp_tokens` (migration nova `20261013000001`, tabela fechada via service_role); o `/pay` usa `application_fee` + `collector_id` (id do vendedor OAuth). **Requer a migration + conta ativada + parceiro conectado.**
 - [x] **`payment_method` sincronizado** — `/pay` e webhook agora atualizam `orders.payment_method` e `order_items.payment_method` com o método **realmente usado** no modal (antes divergia da escolha do checkout).
 - [x] **Código morto removido** — `app/api/notifications/email/route.ts` + `src/lib/smtp.ts` + deps `nodemailer`/`@types/nodemailer`.
@@ -407,7 +523,7 @@ Cobrança automática no checkout. **Regra de negócio:**
 - [x] **Middleware fail-closed para `/private`** — o gate de admin em `middleware.ts` agora **bloqueia** se a consulta a `user_private` falhar (antes era fail-open: um erro de RLS/liberação liberava a rota). A política RLS de `user_private` é `auth.uid() = id OR is_admin()`, então o dono sempre lê a própria linha — um erro aqui é problema real, não RLS legítima. Gate `/parceiro` já era fail-closed.
 - [x] **Revisar políticas de RLS** (`partners`, `user_roles`, `user_private`, `orders`) — ✅ **revisado em 13/10 via migrations, está correto**: dono lê a própria linha (`auth.uid()`) e anônimo não passa (todas as policies são `TO authenticated`). Único ponto de atenção: `partners` tem `public_read_active_partners` — qualquer pessoa vê campos dos parceiros **ativos** (proposital, mostra quem executa o serviço); se algum campo sensível surgir, restringir ali.
 - [x] **`npm run build` final** — rodando e passando (13/10). Falta o **teste manual** dos fluxos principais (cadastro → pedido → pagamento → status → e-mail) com pedido real.
-- [x] **`MP_WEBHOOK_SECRET`** — adicionado ao `.env` local; **replicar no Vercel** (sem ele o webhook não valida assinatura).
+- [x] **`MP_WEBHOOK_SECRET`** — adicionado ao `.env` local; **replicar no Vercel** (sem ele válido o webhook falha fechado).
 
 ---
 

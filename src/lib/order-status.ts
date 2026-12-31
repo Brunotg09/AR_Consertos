@@ -16,6 +16,25 @@ export type ItemPaymentStatus =
   | "pago"
   | "cancelado";
 
+/**
+ * Status de pagamento quitado — aceita os dois idiomas.
+ * A UI de Pedidos exibe tanto itens sem OS (`order_items` → "pago")
+ * quanto itens com OS (`service_orders` → "paid"); comparar só com um
+ * dos valores deixava item pago aparecendo como "Pendente".
+ */
+export function isPaymentStatusPaid(
+  status: string | null | undefined
+): boolean {
+  return status === "paid" || status === "pago";
+}
+
+/** Status de pagamento parcial — aceita os dois idiomas. */
+export function isPaymentStatusPartial(
+  status: string | null | undefined
+): boolean {
+  return status === "partial" || status === "pago_parcial";
+}
+
 /** Converte o status da OS (inglês) para o do item (português). */
 export function mapServiceStatusToItemStatus(
   status: string | null | undefined

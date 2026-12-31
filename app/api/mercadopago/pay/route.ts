@@ -4,12 +4,15 @@ import { createServerSupabase } from "@/lib/supabase-server";
 import { getEffectivePartnerPlan } from "@/lib/partner-plan";
 import {
   createPaymentWithSplitFallback,
+  effectiveProductPrice,
   getAuthoritativeProductTotals,
+  resolveMercadoPagoPayerEmail,
 } from "@/lib/mercadopago-payment";
 import {
   createClientIntentId,
   shouldReuseIntent,
 } from "@/lib/payment-intent";
+import { resolveMercadoPagoNotificationUrl } from "@/lib/mercadopago-notification";
 
 /**
  * POST /api/mercadopago/pay
@@ -58,6 +61,8 @@ export async function POST(req: Request) {
     const installments: number = Number(body?.installments || 1);
     const cardToken: string | undefined = body?.cardToken;
     const cardPaymentMethodId: string | undefined = body?.cardPaymentMethodId;
+    const payerCpf: string =
+      typeof body?.payerCpf === "string" ? body.payerCpf.replace(/\D/g, "") : "";
 
     // Intenção de cobrança enviada pelo cliente (persistida na aba).
     // Clientes antigos, sem o campo, recebem uma nova — mantêm o
@@ -112,6 +117,13 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+    // O Mercado Pago exige identificação do pagador em cartão no Brasil.
+    if (paymentMethod !== "pix" && payerCpf.length !== 11) {
+      return NextResponse.json(
+        { error: "CPF do titular obrigatório para pagamento com cartão" },
+        { status: 400 }
+      );
+    }
 
     const accessToken = process.env.MP_ACCESS_TOKEN;
     if (!accessToken) {
@@ -139,21 +151,37 @@ export async function POST(req: Request) {
     // @ts-expect-error - globalThis extension
     globalThis.__mpRateLimit.set(rateLimitKey, recent);
 
-    // notification_url fixa via env (produção/ngrok) — MP exige HTTPS válido
-    const notificationUrl = process.env.MP_WEBHOOK_URL
-      ?? new URL("/api/mercadopago/webhook", req.url).toString();
+    // notification_url: MP exige HTTPS válido. Em produção/Vercel usamos o
+    // domínio público (env ou headers da Vercel); em localhost sem túnel o
+    // campo é omitido para NÃO bloquear a geração do PIX.
+    const notificationUrl = resolveMercadoPagoNotificationUrl({
+      configured: process.env.MP_WEBHOOK_URL,
+      vercelProductionUrl: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+      vercelUrl: process.env.VERCEL_URL,
+      vercelEnv: process.env.VERCEL_ENV,
+      forwardedProto: req.headers.get("x-forwarded-proto"),
+      forwardedHost:
+        req.headers.get("x-forwarded-host") ?? req.headers.get("host"),
+      requestUrl: req.url,
+    });
 
     const paymentPayload: Record<string, unknown> = {
       transaction_amount: amount,
       statement_descriptor: "A.R CONSERTOS",
-      notification_url: notificationUrl,
     };
+    if (notificationUrl) {
+      paymentPayload.notification_url = notificationUrl;
+    } else if (process.env.NODE_ENV !== "production") {
+      console.warn(
+        "[MP/pay] notification_url HTTPS ausente (ambiente local?); pagamento será criado sem notification_url"
+      );
+    }
 
     // DEBUG: log para diagnosticar notification_url
     if (process.env.NODE_ENV !== "production") {
       console.log("[MP/pay] notification_url:", {
         reqUrl: req.url,
-        notificationUrl: paymentPayload.notification_url,
+        notificationUrl: notificationUrl ?? null,
       });
     }
 
@@ -289,10 +317,15 @@ export async function POST(req: Request) {
       );
       const { data: products } = await db
         .from("products")
-        .select("id, price")
+        .select("id, price, discount_percentage")
         .in("id", productIds);
+      // Preço AUTORITATIVO com desconto aplicado — o mesmo exibido na vitrine
+      // (sem isso, produto com desconto era cobrado a mais).
       const priceById = new Map(
-        (products || []).map((p) => [Number(p.id), Number(p.price || 0)])
+        (products || []).map((p) => [
+          Number(p.id),
+          effectiveProductPrice(Number(p.price || 0), p.discount_percentage),
+        ])
       );
       // O pago vem de amount_paid, não de payment_status = 'pago':
       // um item pago_parcial já tem parte quitada e não pode ser
@@ -517,15 +550,21 @@ export async function POST(req: Request) {
     }
 
     // Payer é obrigatório na API de Payments (sem ele o MP retorna payer_cannot_be_nil).
-    // Usa o e-mail do usuário autenticado; nome vem do metadata se disponível.
+    // Usa o e-mail real do usuário logado tanto em TEST quanto em produção:
+    // o MP (conta real + credencial TEST-) recusa pagador @testuser.com com
+    // erro 2034 "Invalid users involved" — ver resolveMercadoPagoPayerEmail.
     const userMeta = (user.user_metadata || {}) as Record<string, string>;
     const fullName = (userMeta.full_name || userMeta.name || "").trim();
     const nameParts = fullName.split(/\s+/).filter(Boolean);
-    paymentPayload.payer = {
-      email: user.email || "pagamento@arconsertos.com.br",
+    const payer: Record<string, unknown> = {
+      email: resolveMercadoPagoPayerEmail(user.email),
       first_name: nameParts[0] || "Cliente",
       last_name: nameParts.slice(1).join(" ") || "Consertos",
     };
+    if (payerCpf.length === 11) {
+      payer.identification = { type: "CPF", number: payerCpf };
+    }
+    paymentPayload.payer = payer;
 
     // ===== Método de pagamento (comum) =====
     if (paymentMethod === "pix") {
@@ -608,13 +647,39 @@ export async function POST(req: Request) {
       return { ok: r.ok, status: r.status, body: parsed };
     };
 
-    const result = await createPaymentWithSplitFallback({
-      payload: paymentPayload,
-      idempotencyKey,
-      createImpl,
-    });
+    let currentKey = idempotencyKey;
+    const createPayment = (key: string) =>
+      createPaymentWithSplitFallback({
+        payload: paymentPayload,
+        idempotencyKey: key,
+        createImpl,
+      });
 
-    const payment = result.payment;
+    let result = await createPayment(currentKey);
+    let payment = result.payment;
+
+    // A mesma X-Idempotency-Key devolve a cobrança original. Se ela for um
+    // PIX já expirado/cancelado (QR antigo abandonado), rotaciona a chave
+    // (finish 'failed') e tenta UMA vez com chave nova para gerar QR válido.
+    if (
+      result.ok &&
+      paymentMethod === "pix" &&
+      (payment?.status === "expired" || payment?.status === "cancelled")
+    ) {
+      const { data: rotated } = await db.rpc("finish_payment_intent", {
+        p_intent_id: intent.id,
+        p_status: "failed",
+        p_mp_payment_id: payment?.id ? String(payment.id) : null,
+        p_error: `PIX ${payment.status}`,
+      });
+      const nextKey = (rotated as { mp_idempotency_key?: string } | null)
+        ?.mp_idempotency_key;
+      if (nextKey && nextKey !== currentKey) {
+        currentKey = nextKey;
+        result = await createPayment(currentKey);
+        payment = result.payment;
+      }
+    }
 
     if (process.env.NODE_ENV !== "production") {
       console.log("[MP/pay] MP response:", {
@@ -622,10 +687,23 @@ export async function POST(req: Request) {
         usedFallback: result.usedFallback,
         paymentId: payment?.id ?? null,
         status: payment?.status ?? null,
+        retriedWithNewKey: currentKey !== idempotencyKey,
       });
     }
 
-    if (!result.ok || payment?.status === "rejected") {
+    if (!result.ok || !payment?.id || payment?.status === "rejected") {
+      if (process.env.NODE_ENV !== "production") {
+        // Loga o motivo completo do MP (ex.: 2034 "Invalid users involved")
+        // para diagnóstico — sem isso só via "Pagamento recusado" genérico.
+        const cause = Array.isArray(payment?.cause) ? payment.cause[0] : null;
+        console.log("[MP/pay] MP recusou:", {
+          httpStatus: result.status,
+          message: payment?.message ?? null,
+          error: payment?.error ?? null,
+          causeCode: cause?.code ?? null,
+          causeDescription: cause?.description ?? null,
+        });
+      }
       // Recusado: a intenção ganha nova chave para a próxima tentativa.
       await db.rpc("finish_payment_intent", {
         p_intent_id: intent.id,
@@ -640,7 +718,29 @@ export async function POST(req: Request) {
     }
 
     // PIX: retorna QR Code; a confirmação chega via webhook.
-    if (paymentMethod === "pix" && payment.point_of_interaction?.transaction_data) {
+    // PIX aprovado de forma síncrona (raro) cai no bloco de crédito abaixo.
+    if (paymentMethod === "pix" && payment?.status !== "approved") {
+      const tx = payment?.point_of_interaction?.transaction_data;
+      const unusable =
+        payment?.status === "expired" || payment?.status === "cancelled";
+      if (unusable || !tx?.qr_code) {
+        await db.rpc("finish_payment_intent", {
+          p_intent_id: intent.id,
+          p_status: "failed",
+          p_mp_payment_id: payment?.id ? String(payment.id) : null,
+          p_error: unusable
+            ? `PIX ${payment.status}`
+            : `PIX sem QR Code (${payment?.status_detail || payment?.status || "sem status"})`,
+        });
+        return NextResponse.json(
+          {
+            error: unusable
+              ? "O PIX expirou ou foi cancelado. Tente gerar um novo."
+              : "Mercado Pago não retornou o QR Code PIX. Tente novamente.",
+          },
+          { status: unusable ? 400 : 502 }
+        );
+      }
       await db.rpc("finish_payment_intent", {
         p_intent_id: intent.id,
         p_status: "processing",
@@ -650,8 +750,9 @@ export async function POST(req: Request) {
         ok: true,
         paymentId: payment.id,
         status: payment.status,
-        qrCode: payment.point_of_interaction.transaction_data.qr_code,
-        qrCodeBase64: payment.point_of_interaction.transaction_data.qr_code_base64,
+        qrCode: tx.qr_code,
+        qrCodeBase64: tx.qr_code_base64,
+        ticketUrl: tx.ticket_url,
       });
     }
 

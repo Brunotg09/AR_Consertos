@@ -1,6 +1,7 @@
 import { createAdminSupabase } from "@/lib/supabase-admin";
 import { generatePartnerOSPDF } from "@/lib/generatePartnerOSPDF";
 import { generateAROSPDF, type AROSData, type EmpresaInfo } from "@/lib/generateAROSPDF";
+import { loadServiceOrderPdfPhotos } from "@/lib/osPdfPhotos";
 
 /** Identidade da A.R Consertos — a mesma do PDF que o admin e o cliente já geram. */
 const AR_EMPRESA = {
@@ -221,6 +222,14 @@ export async function generateServiceOrderOS(
     partner: p,
   };
 
+  // Fotos "antes/depois" da OS (bucket privado) normalizadas para JPEG no PDF.
+  // Falhas são ignoradas: o PDF é gerado mesmo sem fotos.
+  const pdfPhotos = await loadServiceOrderPdfPhotos(
+    admin,
+    so.before_photos,
+    so.after_photos
+  );
+
   if (isARBrand) {
     // ─── OS da AR: gerador server-compatible (pdf-lib) ───
     const arData: AROSData = {
@@ -256,7 +265,10 @@ export async function generateServiceOrderOS(
       site: "www.arconsertos.com.br",
     };
 
-    const arBytes = await generateAROSPDF(arData, empresa);
+    const arBytes = await generateAROSPDF(arData, empresa, {
+      beforePhotos: pdfPhotos.before,
+      afterPhotos: pdfPhotos.after,
+    });
     if (!arBytes) throw new Error("Falha ao gerar o PDF da A.R Consertos");
     return { bytes: arBytes, osType };
   }
@@ -266,6 +278,8 @@ export async function generateServiceOrderOS(
     variant,
     order: normalizedOrder,
     template,
+    beforePhotos: pdfPhotos.before,
+    afterPhotos: pdfPhotos.after,
   });
 
   return { bytes, osType };

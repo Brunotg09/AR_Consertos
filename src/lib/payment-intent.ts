@@ -44,9 +44,36 @@ export function shouldReuseIntent(intent: {
   return intent.status === "approved" && !!intent.mp_payment_id;
 }
 
-/** Chave de armazenamento por alvo (pedido, item ou OS). */
-export function intentStorageKey(targetType: string, targetId: string | number): string {
-  return `mp_intent:${targetType}:${targetId}`;
+/**
+ * Métodos de pagamento que podem cada um ter a própria intenção.
+ *
+ * PIX e cartão do MESMO alvo+valor não podem dividir a mesma intenção: a
+ * chave de idempotência é derivada dela, e o Mercado Pago faria replay da
+ * cobrança antiga — um cartão "aprovado na hora" voltava como o PIX pendente
+ * (bug real de 30/12: httpStatus 200 + mesmo paymentId do PIX).
+ */
+const INTENT_METHODS = ["pix", "credit_card", "debit_card"] as const;
+
+/** Chave de armazenamento por alvo (pedido, item ou OS), opcionalmente por método. */
+export function intentStorageKey(
+  targetType: string,
+  targetId: string | number,
+  method?: string | null
+): string {
+  const base = `mp_intent:${targetType}:${targetId}`;
+  return method ? `${base}:${method}` : base;
+}
+
+function intentAmountKey(storageKey: string): string {
+  return `${storageKey}:amount`;
+}
+
+/** Normaliza o valor em centavos para comparar intenções sem erro de float. */
+function amountScope(amount?: number | null): string | null {
+  if (amount === undefined || amount === null) return null;
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return String(Math.round(n * 100));
 }
 
 /**
@@ -55,13 +82,28 @@ export function intentStorageKey(targetType: string, targetId: string | number):
  * sessionStorage e não localStorage: a intenção pertence à aba/sessão de
  * compra. Assim um pedido novo, depois de concluído, não herda a chave de
  * uma compra anterior.
+ *
+ * Quando `amount` é informado, a intenção só é reaproveitada se o valor for
+ * o mesmo. O banco não permite reutilizar uma intenção com outro valor
+ * ("Esta intenção já existe com outro valor"), então mudar o valor de uma
+ * cobrança parcial precisa gerar uma nova intenção — mantendo a mesma em
+ * retries/duplo clique do mesmo valor.
+ *
+ * Quando `method` é informado (pix/credit_card/debit_card), a intenção é
+ * escopada por método: trocar de PIX para cartão no MESMO valor gera uma
+ * nova intenção (e uma nova chave de idempotência no MP), evitando o replay
+ * da cobrança PIX anterior.
  */
 export function getOrCreateClientIntentId(
   targetType: string,
   targetId: string | number,
-  storage?: Pick<Storage, "getItem" | "setItem">
+  storage?: Pick<Storage, "getItem" | "setItem">,
+  amount?: number | null,
+  method?: string | null
 ): string {
-  const key = intentStorageKey(targetType, targetId);
+  const key = intentStorageKey(targetType, targetId, method);
+  const amountKey = intentAmountKey(key);
+  const scope = amountScope(amount);
 
   let store: Pick<Storage, "getItem" | "setItem"> | undefined = storage;
   if (!store) {
@@ -75,7 +117,10 @@ export function getOrCreateClientIntentId(
   if (store) {
     try {
       const existing = store.getItem(key);
-      if (existing) return existing;
+      if (existing) {
+        const existingScope = store.getItem(amountKey);
+        if (scope === null || existingScope === scope) return existing;
+      }
     } catch {
       /* storage indisponível: segue sem persistir */
     }
@@ -85,6 +130,7 @@ export function getOrCreateClientIntentId(
   if (store) {
     try {
       store.setItem(key, fresh);
+      if (scope !== null) store.setItem(amountKey, scope);
     } catch {
       /* ignore */
     }
@@ -92,13 +138,22 @@ export function getOrCreateClientIntentId(
   return fresh;
 }
 
-/** Limpa a intenção depois de concluída/cancelada. */
+/**
+ * Limpa a intenção depois de concluída/cancelada: remove as variações de
+ * valor E de método (legado sem sufixo + pix/credit_card/debit_card).
+ */
 export function clearClientIntentId(
   targetType: string,
   targetId: string | number,
   storage?: Pick<Storage, "removeItem">
 ): void {
-  const key = intentStorageKey(targetType, targetId);
+  const base = intentStorageKey(targetType, targetId);
+  const keys = [base, intentAmountKey(base)];
+  for (const method of INTENT_METHODS) {
+    const scoped = intentStorageKey(targetType, targetId, method);
+    keys.push(scoped, intentAmountKey(scoped));
+  }
+
   let store: Pick<Storage, "removeItem"> | undefined = storage;
   if (!store) {
     try {
@@ -108,7 +163,7 @@ export function clearClientIntentId(
     }
   }
   try {
-    store?.removeItem(key);
+    for (const key of keys) store?.removeItem(key);
   } catch {
     /* ignore */
   }

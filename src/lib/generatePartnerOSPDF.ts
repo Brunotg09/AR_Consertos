@@ -1,6 +1,15 @@
 import { PDFDocument, rgb, StandardFonts, PageSizes } from "pdf-lib";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import {
+  PdfLayout,
+  PDF_COLORS,
+  rgbFromArr,
+  splitTextToLines,
+  truncateToWidth,
+  type PdfPhotoAsset,
+  type RgbTuple,
+} from "@/lib/osPdfLayout";
 
 export interface PartnerOSData {
   id: string;
@@ -44,23 +53,13 @@ export interface GenerateOptions {
   variant: Variant;
   order: PartnerOSData;
   template: Template;
+  /** Fotos já normalizadas (JPEG) para o registro fotográfico no final do PDF. */
+  beforePhotos?: PdfPhotoAsset[];
+  afterPhotos?: PdfPhotoAsset[];
 }
 
-const COLORS = {
-  primary: [30, 58, 138] as [number, number, number],    // Indigo 700 - headers
-  accent: [227, 6, 19] as [number, number, number],       // Brand red
-  gold: [201, 168, 76] as [number, number, number],      // Gold
-  dark: [26, 26, 26] as [number, number, number],        // Near black - text
-  light: [248, 249, 252] as [number, number, number],    // Light gray - backgrounds
-  border: [226, 232, 240] as [number, number, number],   // Border gray
-  success: [34, 197, 94] as [number, number, number],    // Green
-  warning: [245, 158, 16] as [number, number, number],   // Orange
-  muted: [140, 140, 140] as [number, number, number],    // Gray text
-};
-
-function rgbFromArr(arr: [number, number, number]) {
-  return rgb(arr[0] / 255, arr[1] / 255, arr[2] / 255);
-}
+const COLORS = PDF_COLORS;
+const HEADER_HEIGHT = 66;
 
 function formatBRL(value: number | null | undefined): string {
   if (value == null) return "—";
@@ -85,133 +84,14 @@ function formatDateOnlyBR(dateStr: string | null): string {
   }
 }
 
-function drawText(
-  page: any,
-  text: string,
-  x: number,
-  y: number,
-  options: { size?: number; font?: any; color?: any; maxWidth?: number; lineHeight?: number } = {}
-) {
-  const { size = 10, font, color = rgb(1, 1, 1), maxWidth, lineHeight = 1.3 } = options;
-  if (!text) return y;
-
-  const lines = maxWidth
-    ? splitTextToLines(text, font || page.font, size, maxWidth, page)
-    : [text];
-
-  let currentY = y;
-  for (const line of lines) {
-    page.drawText(line, {
-      x,
-      y: currentY,
-      size,
-      font: font || page.font,
-      color,
-    });
-    currentY -= size * lineHeight;
-  }
-  return currentY;
-}
-
-function splitTextToLines(text: string, font: any, size: number, maxWidth: number, page: any): string[] {
-  const words = text.split(" ");
-  const lines: string[] = [];
-  let currentLine = "";
-
-  for (const word of words) {
-    const testLine = currentLine ? `${currentLine} ${word}` : word;
-    const width = font.widthOfTextAtSize(testLine, size);
-    if (width > maxWidth && currentLine) {
-      lines.push(currentLine);
-      currentLine = word;
-    } else {
-      currentLine = testLine;
-    }
-  }
-  if (currentLine) lines.push(currentLine);
-  return lines;
-}
-
-async function drawHeader(
-  page: any,
-  font: any,
-  fontBold: any,
-  template: Template,
-  yStart: number,
-  pageWidth: number
-): Promise<number> {
-  const margin = 15;
-  const headerHeight = 35;
-  const primary = rgbFromArr(hexToRgb(template.primary_color || "#C9A84C"));
-
-  // Barra superior com cor da empresa
-  page.drawRectangle({
-    x: 0,
-    y: yStart - 5,
-    width: pageWidth,
-    height: headerHeight,
-    color: primary,
-  });
-
-  // Logo/Empresa
-  let y = yStart + 20;
-  page.drawText((template.company_name || "PARCEIRO").toUpperCase(), {
-    x: margin,
-    y,
-    size: 16,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-  y -= 10;
-
-  // Info da empresa
-  const infoLines: string[] = [];
-  if (template.cnpj) infoLines.push(`CNPJ: ${template.cnpj}`);
-  if (template.phone) infoLines.push(`Tel: ${template.phone}`);
-  if (template.email) infoLines.push(`Email: ${template.email}`);
-  if (template.address) infoLines.push(`End: ${template.address}`);
-
-  for (const line of infoLines) {
-    page.drawText(line, {
-      x: margin,
-      y,
-      size: 7.5,
-      font,
-      color: rgb(0.9, 0.9, 0.9),
-    });
-    y -= 10;
-  }
-
-  // OS # à direita
-  const osId = "OS-" + String((page as any).osId || "").slice(0, 8).toUpperCase();
-  page.drawText(osId, {
-    x: pageWidth - margin,
-    y: yStart + 20,
-    size: 13,
-    font: fontBold,
-    color: rgb(1, 1, 1),
-  });
-  page.drawText(`Emitido em: ${format(new Date(), "dd/MM/yyyy", { locale: ptBR })}`, {
-    x: pageWidth - margin,
-    y: yStart + 13,
-    size: 7.5,
-    font,
-    color: rgb(0.9, 0.9, 0.9),
-  });
-  page.drawText(`OS: ${formatDateOnlyBR((page as any).orderCreatedAt)}`, {
-    x: pageWidth - margin,
-    y: yStart + 6,
-    size: 7.5,
-    font,
-    color: rgb(0.9, 0.9, 0.9),
-  });
-
-  return yStart - headerHeight - 8;
-}
-
+/** Converte #RRGGBB em componentes normalizados (0..1). */
 function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const bigint = parseInt(clean, 16);
+  const clean = (hex || "#C9A84C").replace("#", "");
+  const full = clean.length === 3
+    ? clean.split("").map((c) => c + c).join("")
+    : clean.padEnd(6, "0").slice(0, 6);
+  const bigint = parseInt(full, 16);
+  if (Number.isNaN(bigint)) return [201 / 255, 168 / 255, 76 / 255];
   return [
     ((bigint >> 16) & 255) / 255,
     ((bigint >> 8) & 255) / 255,
@@ -219,103 +99,303 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-async function drawSection(
+function drawRight(
+  page: any,
+  text: string,
+  rightX: number,
+  y: number,
+  size: number,
+  font: any,
+  color: any
+): void {
+  page.drawText(text, {
+    x: rightX - font.widthOfTextAtSize(text, size),
+    y,
+    size,
+    font,
+    color,
+  });
+}
+
+function drawHeader(
   page: any,
   font: any,
   fontBold: any,
-  title: string,
-  content: (page: any, font: any, fontBold: any, y: number) => Promise<number>,
-  yStart: number,
+  template: Template,
+  order: PartnerOSData,
   pageWidth: number,
-  pageHeight: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
+  pageHeight: number
+): void {
+  const margin = 15;
+  const primary = hexToRgb(template.primary_color || "#C9A84C");
+  const primaryColor = rgb(primary[0], primary[1], primary[2]);
 
-  (page as any).sectionNum = ((page as any).sectionNum || 0) + 1;
-
-  const primary = rgbFromArr(COLORS.primary);
-  page.drawText(`${(page as any).sectionNum}. ${title}`, {
-    x: margin,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: primary,
+  // Barra superior com a cor da empresa (dentro dos limites da página)
+  page.drawRectangle({
+    x: 0,
+    y: pageHeight - HEADER_HEIGHT,
+    width: pageWidth,
+    height: HEADER_HEIGHT,
+    color: primaryColor,
   });
-  y -= 7;
 
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.3,
+  const rightX = pageWidth - margin;
+  const company = (template.company_name || "PARCEIRO").toUpperCase();
+  page.drawText(truncateToWidth(company, fontBold, 17, pageWidth - margin * 2 - 125), {
+    x: margin,
+    y: pageHeight - 21,
+    size: 17,
+    font: fontBold,
+    color: rgb(1, 1, 1),
+  });
+
+  const infoParts: string[] = [];
+  if (template.cnpj) infoParts.push(`CNPJ: ${template.cnpj}`);
+  if (template.phone) infoParts.push(`Tel: ${template.phone}`);
+  if (template.email) infoParts.push(`Email: ${template.email}`);
+  if (template.address) infoParts.push(`End: ${template.address}`);
+
+  if (infoParts.length) {
+    const maxInfoW = pageWidth - margin * 2 - 150;
+    const allLines = splitTextToLines(infoParts.join(" · "), font, 8.5, maxInfoW);
+    const shown = allLines.slice(0, 2);
+    let infoY = pageHeight - 33;
+    shown.forEach((line, idx) => {
+      let text = line;
+      if (idx === shown.length - 1 && allLines.length > 2) {
+        text = truncateToWidth(`${line} …`, font, 8.5, maxInfoW);
+      }
+      page.drawText(text, {
+        x: margin,
+        y: infoY,
+        size: 8.5,
+        font,
+        color: rgb(0.93, 0.93, 0.95),
+      });
+      infoY -= 11;
+    });
+  }
+
+  const osId = `OS-${String(order.id || "").slice(0, 8).toUpperCase()}`;
+  drawRight(page, osId, rightX, pageHeight - 21, 14.5, fontBold, rgb(1, 1, 1));
+  drawRight(
+    page,
+    `Emitido em: ${format(new Date(), "dd/MM/yyyy", { locale: ptBR })}`,
+    rightX,
+    pageHeight - 33,
+    8.5,
+    font,
+    rgb(0.93, 0.93, 0.95)
+  );
+  drawRight(
+    page,
+    `OS: ${formatDateOnlyBR(order.created_at)}`,
+    rightX,
+    pageHeight - 43,
+    8.5,
+    font,
+    rgb(0.93, 0.93, 0.95)
+  );
+}
+
+function drawFinancialBox(layout: PdfLayout, order: PartnerOSData): void {
+  const total = order.total ?? 0;
+  const commPct = order.commission_percentage ?? 0;
+  const commValue = total * (commPct / 100);
+  const partnerVal = order.partner_value ?? (total - commValue);
+
+  const rows: { label: string; value: string; strong?: boolean; color?: RgbTuple }[] = [
+    { label: "Valor Total", value: formatBRL(total), strong: true },
+  ];
+  if (commPct > 0) {
+    rows.push({
+      label: `Comissão (${commPct}%)`,
+      value: formatBRL(commValue),
+      color: COLORS.accent,
+    });
+  }
+  rows.push({
+    label: "Valor do Parceiro",
+    value: formatBRL(partnerVal),
+    strong: true,
+    color: COLORS.success,
+  });
+
+  const boxH = 10 + rows.length * 16;
+  layout.ensure(boxH + 6);
+  const top = layout.y + 2;
+  const boxY = top - boxH;
+
+  layout.page.drawRectangle({
+    x: layout.margin,
+    y: boxY,
+    width: layout.contentWidth,
+    height: boxH,
+    color: rgb(0.98, 0.98, 0.98),
+    borderWidth: 0.5,
+    borderColor: rgbFromArr(COLORS.border),
+  });
+
+  let rowY = top - 14;
+  for (const row of rows) {
+    layout.drawText(row.label, layout.margin + 8, rowY, {
+      size: 10,
+      font: layout.fontBold,
+      color: row.color ?? COLORS.dark,
+    });
+    layout.drawText(row.value, layout.pageWidth - layout.margin - 8, rowY, {
+      size: 10,
+      font: row.strong ? layout.fontBold : layout.font,
+      color: row.color ?? COLORS.dark,
+      align: "right",
+    });
+    rowY -= 16;
+  }
+
+  layout.y = boxY - 8;
+}
+
+function drawChecklist(layout: PdfLayout, items: string[], rowH: number, boxSize: number, size: number): void {
+  for (const item of items) {
+    layout.ensure(rowH);
+    layout.page.drawRectangle({
+      x: layout.margin,
+      y: layout.y - 3,
+      width: boxSize,
+      height: boxSize,
+      borderWidth: 1,
+      borderColor: rgb(0.5, 0.5, 0.5),
+    });
+    layout.drawText(item, layout.margin + boxSize + 6, layout.y, {
+      size,
+      color: COLORS.dark,
+    });
+    layout.y -= rowH;
+  }
+}
+
+function drawSignatures(layout: PdfLayout, order: PartnerOSData): void {
+  const sigW = (layout.contentWidth - 20) / 2;
+  const lineY = layout.y - 6;
+  const techName = order.partner?.full_name || "Técnico Responsável";
+
+  layout.page.drawLine({
+    start: { x: layout.margin, y: lineY },
+    end: { x: layout.margin + sigW, y: lineY },
+    thickness: 0.4,
     color: rgbFromArr(COLORS.border),
   });
-  y -= 7;
+  layout.drawText("Cliente", layout.margin, lineY - 12, { size: 9, color: COLORS.muted });
+  layout.drawText(
+    truncateToWidth(order.client_name || "—", layout.font, 9.5, sigW),
+    layout.margin,
+    lineY - 24,
+    { size: 9.5, color: COLORS.dark }
+  );
 
-  y = await content(page, font, fontBold, y);
+  const rightX = layout.margin + sigW + 20;
+  layout.page.drawLine({
+    start: { x: rightX, y: lineY },
+    end: { x: rightX + sigW, y: lineY },
+    thickness: 0.4,
+    color: rgbFromArr(COLORS.border),
+  });
+  layout.drawText("Técnico Responsável", rightX, lineY - 12, { size: 9, color: COLORS.muted });
+  layout.drawText(truncateToWidth(techName, layout.font, 9.5, sigW), rightX, lineY - 24, {
+    size: 9.5,
+    color: COLORS.dark,
+  });
 
-  return y;
+  layout.y = lineY - 42;
 }
 
-async function drawClientSection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
+function drawWarrantySection(layout: PdfLayout): void {
+  const legalText =
+    "A empresa observará a garantia legal aplicável aos serviços realizados, respeitando os direitos assegurados pelo Código de Defesa do Consumidor [Lei nº 8.078/1990, art. 26, II - prazo de 90 dias]. Danos decorrentes de queda, impacto, mau uso, instalação inadequada, ligação elétrica inadequada, sobretensão, líquidos, umidade, oxidação, intervenção ou reparo por terceiros serão submetidos à avaliação técnica. Nenhum serviço adicional com custo será realizado sem prévia autorização.";
+  const legalSize = 8.2;
+  const legalLineHeight = 11.5;
+  const legalLines = splitTextToLines(legalText, layout.font, legalSize, layout.contentWidth);
+  const legalH = legalLines.length * legalLineHeight;
 
-  page.drawText("Nome:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-  page.drawText(order.client_name, { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-  y -= 12;
+  const boxH = 52;
+  layout.ensure(boxH + 18 + legalH + 6);
+  const top = layout.y + 2;
+  const boxY = top - boxH;
 
-  if (order.client_phone) {
-    page.drawText("Telefone:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-    page.drawText(order.client_phone, { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-    y -= 12;
-  }
+  layout.page.drawRectangle({
+    x: layout.margin,
+    y: boxY,
+    width: layout.contentWidth,
+    height: boxH,
+    color: rgb(0.96, 1, 0.96),
+    borderWidth: 0.5,
+    borderColor: rgbFromArr(COLORS.success),
+  });
 
-  if (order.address) {
-    page.drawText("Endereço:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-    const addrLines = splitTextToLines(order.address, font, 8, pageWidth - margin - 60 - margin, page);
-    for (let i = 0; i < addrLines.length; i++) {
-      page.drawText(addrLines[i], { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-      y -= 12;
-    }
-  }
+  layout.drawText("CERTIFICADO DE GARANTIA", layout.margin + 6, top - 12, {
+    size: 10.5,
+    font: layout.fontBold,
+    color: COLORS.success,
+  });
+  layout.drawText("Prazo: 90 (noventa) dias a partir da data de conclusão do serviço.", layout.margin + 6, top - 24, {
+    size: 9,
+    color: COLORS.dark,
+  });
+  layout.drawText("Cobertura: mesmo defeito reparado, peças substituídas e mão de obra.", layout.margin + 6, top - 34, {
+    size: 9,
+    color: COLORS.dark,
+  });
+  layout.drawText("Para acionar: apresente este documento ou informe o número da O.S.", layout.margin + 6, top - 44, {
+    size: 9,
+    color: COLORS.dark,
+  });
 
-  return y;
+  layout.y = boxY - 8;
+
+  layout.page.drawLine({
+    start: { x: layout.margin, y: layout.y + 3 },
+    end: { x: layout.pageWidth - layout.margin, y: layout.y + 3 },
+    thickness: 0.2,
+    color: rgbFromArr(COLORS.border),
+  });
+  layout.y -= 4;
+
+  layout.paragraph(legalText, { size: legalSize, lineHeight: legalLineHeight, gap: 4 });
 }
 
-async function drawServiceInfoSection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
+export async function generatePartnerOSPDF({
+  variant,
+  order,
+  template,
+  beforePhotos = [],
+  afterPhotos = [],
+}: GenerateOptions): Promise<Uint8Array> {
+  const pdfDoc = await PDFDocument.create();
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const [pageWidth, pageHeight] = PageSizes.A4;
 
-  page.drawText("Equipamento:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-  page.drawText(order.category || "—", { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-  y -= 12;
+  const addPage = () => {
+    const page = pdfDoc.addPage(PageSizes.A4);
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: pageWidth,
+      height: pageHeight,
+      color: rgb(1, 1, 1),
+    });
+    drawHeader(page, font, fontBold, template, order, pageWidth, pageHeight);
+    return { page, contentTop: pageHeight - HEADER_HEIGHT - 12 };
+  };
 
-  page.drawText("Descrição do problema:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-  const probLines = splitTextToLines(order.technical_report || "Não informado", font, 8, pageWidth - margin - 60 - margin, page);
-  for (const line of probLines) {
-    page.drawText(line, { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-    y -= 12;
-  }
-  y -= 4;
-
-  page.drawText("Data/hora agendada:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-  page.drawText(formatDateBR(order.scheduled_date), { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-  y -= 12;
+  const layout = new PdfLayout({
+    doc: pdfDoc,
+    pageWidth,
+    pageHeight,
+    font,
+    fontBold,
+    addPage,
+  });
 
   const statusLabels: Record<string, string> = {
     aberta: "Aberta",
@@ -330,515 +410,125 @@ async function drawServiceInfoSection(
     offered: "Ofertado",
     pending: "Pendente",
   };
-  page.drawText("Status:", { x: margin, y, size: 8, font: fontBold, color: rgbFromArr(COLORS.dark) });
-  page.drawText(statusLabels[order.status] || order.status, { x: margin + 60, y, size: 8, font, color: rgbFromArr(COLORS.dark) });
-  y -= 12;
 
-  return y;
-}
+  // ─── 1. DADOS DO CLIENTE ───
+  layout.section("DADOS DO CLIENTE", 45);
+  layout.field("Nome", order.client_name);
+  if (order.client_phone) layout.field("Telefone", order.client_phone);
+  if (order.address) layout.field("Endereço", order.address);
+  layout.y -= 4;
 
-async function drawFinancialsSection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
+  // ─── 2. DADOS DO SERVIÇO ───
+  layout.section("DADOS DO SERVIÇO", 60);
+  layout.field("Equipamento", order.category || "—");
+  layout.field("Descrição do problema", order.technical_report || "Não informado");
+  layout.field("Data/hora agendada", formatDateBR(order.scheduled_date));
+  layout.field("Status", statusLabels[order.status] || order.status || "—");
+  layout.y -= 4;
 
-  const total = order.total ?? 0;
-  const commPct = order.commission_percentage ?? 0;
-  const commValue = total * (commPct / 100);
-  const partnerVal = order.partner_value ?? (total - commValue);
+  // ─── 3. VALORES ───
+  layout.section("VALORES", 85);
+  drawFinancialBox(layout, order);
 
-  // Box de valores
-  const boxH = 55;
-  page.drawRectangle({
-    x: margin,
-    y: y - boxH + 4,
-    width: pageWidth - margin * 2,
-    height: boxH,
-    color: rgb(0.98, 0.98, 0.98),
-    borderWidth: 0.5,
-    borderColor: rgbFromArr(COLORS.border),
-  });
-
-  let boxY = y - 4;
-
-  page.drawText("Valor Total:", { x: margin + 8, y: boxY, size: 9, font: fontBold, color: rgbFromArr(COLORS.dark) });
-  page.drawText(formatBRL(total), { x: pageWidth - margin - 80, y: boxY, size: 9, font, color: rgbFromArr(COLORS.dark) });
-  boxY -= 14;
-
-  if (commPct > 0) {
-    page.drawText(`Comissão (${commPct}%):`, { x: margin + 8, y: boxY, size: 9, font: fontBold, color: rgbFromArr(COLORS.dark) });
-    page.drawText(formatBRL(commValue), { x: pageWidth - margin - 80, y: boxY, size: 9, font, color: rgbFromArr(COLORS.accent) });
-    boxY -= 14;
-  }
-
-  page.drawText("Valor do Parceiro:", { x: margin + 8, y: boxY, size: 9, font: fontBold, color: rgbFromArr(COLORS.success) });
-  page.drawText(formatBRL(partnerVal), { x: pageWidth - margin - 80, y: boxY, size: 9, font: fontBold, color: rgbFromArr(COLORS.success) });
-  boxY -= 14;
-
-  y -= boxH + 8;
-  return y;
-}
-
-async function drawChecklistSection(
-  page: any,
-  font: any,
-  fontBold: any,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
-
-  page.drawText("CHECKLIST DE CONCLUSÃO", {
-    x: margin,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: rgbFromArr(COLORS.primary),
-  });
-  y -= 12;
-
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  y -= 10;
-
-  const items = [
-    "Equipamento ligado e testado",
-    "Função principal OK",
-    "Funções secundárias OK",
-    "Peças substituídas conferidas",
-    "Funcionando normalmente",
-    "Equipamento entregue ao cliente",
-    "Acessórios conferidos",
-    "Pagamento registrado",
-    "OS enviada ao cliente",
-    "Garantia disponibilizada",
-  ];
-
-  for (const item of items) {
-    // Checkbox
-    page.drawRectangle({
-      x: margin,
-      y: y - 2,
-      width: 12,
-      height: 12,
-      borderWidth: 1,
-      borderColor: rgb(0.5, 0.5, 0.5),
-    });
-    page.drawText(item, {
-      x: margin + 18,
-      y,
-      size: 9,
-      font,
-      color: rgbFromArr(COLORS.dark),
-    });
-    y -= 16;
-  }
-
-  return y - 8;
-}
-
-async function drawSignaturesSection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
-
-  page.drawText("ASSINATURAS", {
-    x: margin,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: rgbFromArr(COLORS.primary),
-  });
-  y -= 12;
-
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  y -= 16;
-
-  const sigW = (pageWidth - margin * 2 - 20) / 2;
-
-  // Cliente
-  page.drawLine({
-    start: { x: margin, y: y + 10 },
-    end: { x: margin + sigW, y: y + 10 },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  page.drawText("Cliente", { x: margin, y: y + 14, size: 7, font, color: rgbFromArr(COLORS.muted) });
-  page.drawText(order.client_name, { x: margin, y: y + 18, size: 8, font, color: rgbFromArr(COLORS.dark) });
-
-  // Técnico/Parceiro
-  const techName = order.partner?.full_name || "Técnico Responsável";
-  page.drawLine({
-    start: { x: margin + sigW + 20, y: y + 10 },
-    end: { x: margin + sigW * 2 + 20, y: y + 10 },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  page.drawText("Técnico Responsável", { x: margin + sigW + 20, y: y + 14, size: 7, font, color: rgbFromArr(COLORS.muted) });
-  page.drawText(techName, { x: margin + sigW + 20, y: y + 18, size: 8, font, color: rgbFromArr(COLORS.dark) });
-
-  y -= 30;
-  return y;
-}
-
-async function drawTechnicalReportSection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
-
-  page.drawText("LAUDO TÉCNICO", {
-    x: margin,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: rgbFromArr(COLORS.primary),
-  });
-  y -= 12;
-
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  y -= 10;
-
-  const reportLines = splitTextToLines(order.technical_report || "", font, 9, pageWidth - margin * 2, page);
-  for (const line of reportLines) {
-    page.drawText(line, { x: margin, y, size: 9, font, color: rgbFromArr(COLORS.dark) });
-    y -= 11;
-    if (y < 60) break;
-  }
-
-  return y - 8;
-}
-
-async function drawWarrantySection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
-
-  page.drawText("CONDIÇÕES DE GARANTIA", {
-    x: margin,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: rgbFromArr(COLORS.primary),
-  });
-  y -= 12;
-
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  y -= 8;
-
-  // Box verde de garantia
-  const boxH = 32;
-  page.drawRectangle({
-    x: margin,
-    y: y - boxH + 4,
-    width: pageWidth - margin * 2,
-    height: boxH,
-    color: rgb(0.96, 1, 0.96),
-    borderWidth: 0.5,
-    borderColor: rgbFromArr(COLORS.success),
-  });
-
-  page.drawText("CERTIFICADO DE GARANTIA", {
-    x: margin + 6,
-    y: y - 4,
-    size: 8.5,
-    font: fontBold,
-    color: rgbFromArr(COLORS.success),
-  });
-
-  page.drawText("Prazo: 90 (noventa) dias a partir da data de conclusão do serviço.", {
-    x: margin + 6,
-    y: y - 12,
-    size: 7,
-    font,
-    color: rgbFromArr(COLORS.dark),
-  });
-  page.drawText("Cobertura: mesmo defeito reparado, peças substituídas e mão de obra.", {
-    x: margin + 6,
-    y: y - 18,
-    size: 7,
-    font,
-    color: rgbFromArr(COLORS.dark),
-  });
-  page.drawText("Para acionar: apresente este documento ou informe o número da O.S.", {
-    x: margin + 6,
-    y: y - 24,
-    size: 7,
-    font,
-    color: rgbFromArr(COLORS.dark),
-  });
-  y -= boxH + 6;
-
-  // Texto legal
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.2,
-    color: rgbFromArr(COLORS.border),
-  });
-  y -= 6;
-
-  const legalText = "A empresa observará a garantia legal aplicável aos serviços realizados, respeitando os direitos assegurados pelo Código de Defesa do Consumidor [Lei nº 8.078/1990, art. 26, II - prazo de 90 dias]. Danos decorrentes de queda, impacto, mau uso, instalação inadequada, ligação elétrica inadequada, sobretensão, líquidos, umidade, oxidação, intervenção ou reparo por terceiros serão submetidos à avaliação técnica. Nenhum serviço adicional com custo será realizado sem prévia autorização.";
-  const legalLines = splitTextToLines(legalText, font, 6.5, pageWidth - margin * 2, page);
-  for (const line of legalLines) {
-    page.drawText(line, { x: margin, y, size: 6.5, font, color: rgbFromArr(COLORS.dark) });
-    y -= 9;
-  }
-  y -= 6;
-
-  return y;
-}
-
-async function drawFooter(
-  page: any,
-  font: any,
-  template: Template,
-  yStart: number,
-  pageWidth: number,
-  pageHeight: number,
-  margin: number
-): Promise<void> {
-  const y = 15;
-  const primary = hexToRgb(template.primary_color || "#C9A84C");
-
-  page.drawLine({
-    start: { x: margin, y: 18 },
-    end: { x: pageWidth - margin, y: 18 },
-    thickness: 0.2,
-    color: rgb(primary[0], primary[1], primary[2]),
-  });
-
-  page.drawText(`${template.company_name} · Ordem de Serviço`, {
-    x: margin,
-    y,
-    size: 6.5,
-    font,
-    color: rgbFromArr(COLORS.muted),
-  });
-
-  page.drawText(`Emitido em ${format(new Date(), "dd/MM/yyyy HH:mm", { locale: ptBR })}`, {
-    x: pageWidth - margin - 120,
-    y,
-    size: 6.5,
-    font,
-    color: rgbFromArr(COLORS.muted),
-  });
-}
-
-async function drawDeliverySection(
-  page: any,
-  font: any,
-  fontBold: any,
-  order: PartnerOSData,
-  yStart: number,
-  pageWidth: number,
-  margin: number
-): Promise<number> {
-  let y = yStart;
-
-  page.drawText("ENTREGA DO EQUIPAMENTO", {
-    x: margin,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: rgbFromArr(COLORS.primary),
-  });
-  y -= 12;
-
-  page.drawLine({
-    start: { x: margin, y },
-    end: { x: pageWidth - margin, y },
-    thickness: 0.3,
-    color: rgbFromArr(COLORS.border),
-  });
-  y -= 10;
-
-  const checks = [
-    "Equipamento entregue",
-    "Acessórios conferidos",
-    "Equipamento testado",
-    "Pagamento registrado",
-    "Ordem de Serviço enviada ao cliente",
-    "Condições de garantia disponibilizadas",
-  ];
-
-  for (const item of checks) {
-    page.drawRectangle({
-      x: margin,
-      y: y - 2,
-      width: 10,
-      height: 10,
-      borderWidth: 1,
-      borderColor: rgb(0.5, 0.5, 0.5),
-    });
-    page.drawText(item, {
-      x: margin + 15,
-      y,
-      size: 8,
-      font,
-      color: rgbFromArr(COLORS.dark),
-    });
-    y -= 14;
-  }
-  y -= 4;
-
-  page.drawText(`Data de entrega: ${order.completed_at ? formatDateOnlyBR(order.completed_at) : "___/___/_______"}  Hora: ___:___`, {
-    x: margin, y, size: 7, font, color: rgbFromArr(COLORS.dark),
-  });
-  y -= 14;
-
-  return y;
-}
-
-export async function generatePartnerOSPDF({
-  variant,
-  order,
-  template,
-}: GenerateOptions): Promise<Uint8Array> {
-  const pdfDoc = await PDFDocument.create();
-  const pdfPage = pdfDoc.addPage(PageSizes.A4);
-  const { width: pageWidth, height: pageHeight } = pdfPage.getSize();
-  const margin = 15;
-
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-  // Background branco
-  pdfPage.drawRectangle({
-    x: 0,
-    y: 0,
-    width: pageWidth,
-    height: pageHeight,
-    color: rgb(1, 1, 1),
-  });
-
-  // Attach metadata to page for helper functions
-  (pdfPage as any).osId = order.id;
-  (pdfPage as any).orderCreatedAt = order.created_at;
-  (pdfPage as any).sectionNum = 0;
-
-  let y = pageHeight - 20;
-
-  // Header
-  y = await drawHeader(pdfPage, font, fontBold, template, y, pageWidth);
-
-  // 1. DADOS DO CLIENTE
-  y = await drawSection(
-    pdfPage, font, fontBold,
-    "DADOS DO CLIENTE",
-    (p, f, fb, yPos) => drawClientSection(p, f, fb, order, yPos, pageWidth, margin),
-    y, pageWidth, pageHeight, margin
-  );
-
-  // 2. DADOS DO SERVIÇO
-  y = await drawSection(
-    pdfPage, font, fontBold,
-    "DADOS DO SERVIÇO",
-    (p, f, fb, yPos) => drawServiceInfoSection(p, f, fb, order, yPos, pageWidth, margin),
-    y, pageWidth, pageHeight, margin
-  );
-
-  // 3. VALORES
-  y = await drawSection(
-    pdfPage, font, fontBold,
-    "VALORES",
-    (p, f, fb, yPos) => drawFinancialsSection(p, f, fb, order, yPos, pageWidth, margin),
-    y, pageWidth, pageHeight, margin
-  );
-
-  // 4. CHECKLIST (apenas variant custom / Premium-Cortesia)
+  // ─── 4. CHECKLIST DE CONCLUSÃO (apenas variant custom / Premium-Cortesia) ───
   if (variant === "custom") {
-    y = await drawSection(
-      pdfPage, font, fontBold,
-      "CHECKLIST DE CONCLUSÃO",
-      (p, f, fb, yPos) => drawChecklistSection(p, f, fb, yPos, pageWidth, margin),
-      y, pageWidth, pageHeight, margin
+    layout.section("CHECKLIST DE CONCLUSÃO", 170);
+    drawChecklist(
+      layout,
+      [
+        "Equipamento ligado e testado",
+        "Função principal OK",
+        "Funções secundárias OK",
+        "Peças substituídas conferidas",
+        "Funcionando normalmente",
+        "Equipamento entregue ao cliente",
+        "Acessórios conferidos",
+        "Pagamento registrado",
+        "OS enviada ao cliente",
+        "Garantia disponibilizada",
+      ],
+      15,
+      13,
+      9.5
     );
+    layout.y -= 8;
   }
 
-  // 5. ASSINATURAS
-  y = await drawSection(
-    pdfPage, font, fontBold,
-    "ASSINATURAS",
-    (p, f, fb, yPos) => drawSignaturesSection(p, f, fb, order, yPos, pageWidth, margin),
-    y, pageWidth, pageHeight, margin
-  );
+  // ─── 5. ASSINATURAS ───
+  layout.section("ASSINATURAS", 56);
+  drawSignatures(layout, order);
 
-  // 6. LAUDO TÉCNICO (se houver)
+  // ─── 6. LAUDO TÉCNICO (se houver) ───
   if (order.technical_report) {
-    y = await drawSection(
-      pdfPage, font, fontBold,
-      "LAUDO TÉCNICO",
-      (p, f, fb, yPos) => drawTechnicalReportSection(p, f, fb, order, yPos, pageWidth, margin),
-      y, pageWidth, pageHeight, margin
-    );
+    layout.section("LAUDO TÉCNICO", 32);
+    layout.paragraph(order.technical_report, { size: 9.5, lineHeight: 13, gap: 4 });
   }
 
-  // 7. ENTREGA DO EQUIPAMENTO
-  y = await drawSection(
-    pdfPage, font, fontBold,
-    "ENTREGA DO EQUIPAMENTO",
-    (p, f, fb, yPos) => drawDeliverySection(p, f, fb, order, yPos, pageWidth, margin),
-    y, pageWidth, pageHeight, margin
+  // ─── 7. ENTREGA DO EQUIPAMENTO ───
+  layout.section("ENTREGA DO EQUIPAMENTO", 120);
+  drawChecklist(
+    layout,
+    [
+      "Equipamento entregue",
+      "Acessórios conferidos",
+      "Equipamento testado",
+      "Pagamento registrado",
+      "Ordem de Serviço enviada ao cliente",
+      "Condições de garantia disponibilizadas",
+    ],
+    15,
+    13,
+    9.5
   );
-
-  // 8. CONDIÇÕES DE GARANTIA
-  y = await drawSection(
-    pdfPage, font, fontBold,
-    "CONDIÇÕES DE GARANTIA",
-    (p, f, fb, yPos) => drawWarrantySection(p, f, fb, order, yPos, pageWidth, margin),
-    y, pageWidth, pageHeight, margin
+  layout.y -= 2;
+  layout.ensure(16);
+  layout.drawText(
+    `Data de entrega: ${
+      order.completed_at ? formatDateOnlyBR(order.completed_at) : "___/___/_______"
+    }  Hora: ___:___`,
+    layout.margin,
+    layout.y,
+    { size: 9.5, color: COLORS.dark }
   );
+  layout.y -= 16;
 
-  // Footer em todas as páginas
-  const pageCount = pdfDoc.getPageCount();
-  for (let i = 0; i < pageCount; i++) {
-    const p = pdfDoc.getPage(i);
-    await drawFooter(p, font, template, 0, pageWidth, pageHeight, margin);
-  }
+  // ─── 8. CONDIÇÕES DE GARANTIA ───
+  layout.section("CONDIÇÕES DE GARANTIA", 130);
+  drawWarrantySection(layout);
+
+  // ─── 9. REGISTRO FOTOGRÁFICO (no final do documento) ───
+  await layout.photoGallery([
+    { title: "ANTES DO SERVIÇO", labelPrefix: "Antes", photos: beforePhotos },
+    { title: "DEPOIS DO SERVIÇO", labelPrefix: "Depois", photos: afterPhotos },
+  ]);
+
+  // ─── Rodapé em todas as páginas (com página X de Y) ───
+  const companyName = template.company_name || "Parceiro";
+  const emittedText = `Emitido em ${format(new Date(), "dd/MM/yyyy HH:mm", { locale: ptBR })}`;
+  const pageWidthForFooter = layout.pageWidth;
+  const margin = layout.margin;
+
+  layout.drawFooters({
+    leftText: () => {
+      // calcula espaço disponível descontando o texto emitido e "Página X de Y"
+      const pageLabelW = font.widthOfTextAtSize("Página 00 de 00", 8);
+      const emittedW = font.widthOfTextAtSize(emittedText, 8);
+      const maxLeft = pageWidthForFooter - margin * 2 - pageLabelW - emittedW - 28;
+      return truncateToWidth(`${companyName} · Ordem de Serviço`, font, 8, Math.max(60, maxLeft));
+    },
+    render: (page, i, count) => {
+      const pageLabel = `Página ${i + 1} de ${count}`;
+      const pageLabelW = font.widthOfTextAtSize(pageLabel, 8);
+      const emittedW = font.widthOfTextAtSize(emittedText, 8);
+      page.drawText(emittedText, {
+        x: pageWidthForFooter - margin - pageLabelW - 14 - emittedW,
+        y: 5.5,
+        size: 8,
+        font,
+        color: rgbFromArr(COLORS.muted),
+      });
+    },
+  });
 
   return pdfDoc.save();
 }

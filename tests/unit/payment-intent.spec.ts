@@ -6,7 +6,10 @@ import {
   intentStorageKey,
   shouldReuseIntent,
 } from "../../src/lib/payment-intent";
-import { getAuthoritativeProductTotals } from "../../src/lib/mercadopago-payment";
+import {
+  effectiveProductPrice,
+  getAuthoritativeProductTotals,
+} from "../../src/lib/mercadopago-payment";
 
 /** sessionStorage falso para testar persistência sem navegador. */
 function fakeStorage() {
@@ -70,6 +73,96 @@ test.describe("persistência da intenção por alvo", () => {
 
   test("chave de storage é por tipo e alvo", () => {
     expect(intentStorageKey("order", "abc")).toBe("mp_intent:order:abc");
+  });
+
+  test("mesmo valor reutiliza a intenção (duplo clique/retry não cobra duas vezes)", () => {
+    const store = fakeStorage();
+    const first = getOrCreateClientIntentId("service_order", "os-9", store, 45.9);
+    const second = getOrCreateClientIntentId("service_order", "os-9", store, 45.9);
+    const centavos = getOrCreateClientIntentId("service_order", "os-9", store, 45.9);
+    expect(second).toBe(first);
+    expect(centavos).toBe(first);
+  });
+
+  test("mudar o valor da cobrança parcial gera nova intenção", () => {
+    const store = fakeStorage();
+    const first = getOrCreateClientIntentId("service_order", "os-9", store, 30);
+    const second = getOrCreateClientIntentId("service_order", "os-9", store, 70);
+    const retryNew = getOrCreateClientIntentId("service_order", "os-9", store, 70);
+
+    expect(second).not.toBe(first);
+    expect(retryNew).toBe(second);
+    // O valor em centavos evita falso negativo por float (30.1 vs 30.10).
+  });
+
+  test("intenção antiga sem escopo de valor não é reaproveitada quando o valor é informado", () => {
+    const store = fakeStorage();
+    const legacy = getOrCreateClientIntentId("order", "pedido-2", store);
+    const scoped = getOrCreateClientIntentId("order", "pedido-2", store, 99.9);
+    expect(scoped).not.toBe(legacy);
+    expect(store.map.get("mp_intent:order:pedido-2:amount")).toBe("9990");
+  });
+
+  test("limpar remove também a marcação de valor", () => {
+    const store = fakeStorage();
+    getOrCreateClientIntentId("order", "pedido-3", store, 10);
+    expect(store.map.has("mp_intent:order:pedido-3:amount")).toBe(true);
+
+    clearClientIntentId("order", "pedido-3", store);
+    expect(store.map.has("mp_intent:order:pedido-3")).toBe(false);
+    expect(store.map.has("mp_intent:order:pedido-3:amount")).toBe(false);
+
+    const fresh = getOrCreateClientIntentId("order", "pedido-3", store, 10);
+    expect(fresh).not.toBe("legacy");
+  });
+
+  test("métodos diferentes do MESMO alvo+valor têm intenções diferentes", () => {
+    // Bug real (30/12): PIX e cartão compartilhavam a intenção e o MP
+    // replayava o PIX pendente na cobrança do cartão (mesmo paymentId,
+    // httpStatus 200) — o cartão APRO nunca era processado.
+    const store = fakeStorage();
+    const pix = getOrCreateClientIntentId("order", "pedido-m", store, 136, "pix");
+    const card = getOrCreateClientIntentId(
+      "order",
+      "pedido-m",
+      store,
+      136,
+      "credit_card"
+    );
+    const pixAgain = getOrCreateClientIntentId("order", "pedido-m", store, 136, "pix");
+
+    expect(pix).not.toBe(card);
+    expect(pixAgain).toBe(pix);
+  });
+
+  test("limpar remove as variações de método (pix/crédito/débito)", () => {
+    const store = fakeStorage();
+    getOrCreateClientIntentId("order", "pedido-n", store, 10, "pix");
+    getOrCreateClientIntentId("order", "pedido-n", store, 10, "credit_card");
+    getOrCreateClientIntentId("order", "pedido-n", store, 10, "debit_card");
+
+    clearClientIntentId("order", "pedido-n", store);
+
+    expect(store.map.has("mp_intent:order:pedido-n:pix")).toBe(false);
+    expect(store.map.has("mp_intent:order:pedido-n:credit_card")).toBe(false);
+    expect(store.map.has("mp_intent:order:pedido-n:debit_card:amount")).toBe(
+      false
+    );
+  });
+});
+
+test.describe("effectiveProductPrice", () => {
+  test("aplica o desconto e arredonda em 2 casas", () => {
+    expect(effectiveProductPrice(68, 8)).toBe(62.56);
+    expect(effectiveProductPrice(10, 33)).toBe(6.7);
+    expect(effectiveProductPrice(68, 0)).toBe(68);
+    expect(effectiveProductPrice(68, null)).toBe(68);
+    expect(effectiveProductPrice(68, undefined)).toBe(68);
+  });
+
+  test("caso real: R$ 68 com 8% off × 2 = R$ 125,12 (não R$ 136,00)", () => {
+    const unit = effectiveProductPrice(68, 8);
+    expect(unit * 2).toBeCloseTo(125.12, 2);
   });
 });
 

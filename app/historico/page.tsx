@@ -5,7 +5,13 @@ import PaymentDialog from "@/components/PaymentDialog";
 import ProductPaymentModal from "@/components/checkout/ProductPaymentModal";
 import { useAuth } from "@/hooks/useAuth";
 import { generateOSPDF, generateSingleItemOSPDF, type PDFCliente, type PDFOrder } from "@/lib/generateOSPDF";
+import {
+  effectiveProductPrice,
+  getAuthoritativeProductTotals,
+} from "@/lib/mercadopago-payment";
+import { clearClientIntentId } from "@/lib/payment-intent";
 import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
 import {
     AlertTriangle,
     Banknote,
@@ -62,9 +68,108 @@ interface Order {
   order_notes: string | null;
   order_updated_at: string | null;
   items: OrderItem[];
+  /** Restante dos produtos calculado com o mesmo preço autoritativo do /api/mercadopago/pay. */
+  order_unpaid_product_total?: number;
 }
 
 type FilterType = "todos" | "servicos" | "produtos";
+
+/**
+ * Calcula o restante real dos produtos de cada pedido para o botão "Pagar produtos".
+ * O servidor usa products.price (preço atual) e desconta amount_paid; aqui usamos a
+ * mesma regra para o valor enviado ao Mercado Pago bater com o restante validado.
+ */
+async function attachUnpaidProductTotals(orders: Order[]): Promise<Order[]> {
+  const fallbackRemaining = (items: OrderItem[]) =>
+    items.reduce((sum, i) => {
+      const total = Number(i.item_price || 0) * Number(i.item_quantity || 1);
+      const paid = Math.max(0, Number(i.item_amount_paid || 0));
+      return sum + Math.max(0, total - paid);
+    }, 0);
+
+  const orderItemIds = Array.from(
+    new Set(
+      orders.flatMap((order) =>
+        order.items
+          .filter((i) => i.item_type === "produto")
+          .map((i) => Number(i.item_id))
+          .filter((n) => Number.isFinite(n) && n > 0)
+      )
+    )
+  );
+
+  if (orderItemIds.length === 0) {
+    return orders.map((order) => ({ ...order, order_unpaid_product_total: 0 }));
+  }
+
+  try {
+    const { data: oiRows, error: oiError } = await supabase
+      .from("order_items")
+      .select("id, item_id")
+      .in("id", orderItemIds);
+    if (oiError) throw oiError;
+
+    const productIdByOrderItem = new Map<number, number>();
+    for (const row of oiRows || []) {
+      const orderItemId = Number(row.id);
+      const productId = Number(row.item_id);
+      if (Number.isFinite(orderItemId) && Number.isFinite(productId)) {
+        productIdByOrderItem.set(orderItemId, productId);
+      }
+    }
+
+    const productIds = Array.from(new Set(productIdByOrderItem.values()));
+    let priceById = new Map<number, number>();
+    if (productIds.length > 0) {
+      const { data: productRows, error: productError } = await supabase
+        .from("products")
+        .select("id, price, discount_percentage")
+        .in("id", productIds);
+      if (productError) throw productError;
+      // Mesmo preço autoritativo do /api/mercadopago/pay (com desconto).
+      priceById = new Map(
+        (productRows || []).map((p: any) => [
+          Number(p.id),
+          effectiveProductPrice(Number(p.price || 0), p.discount_percentage),
+        ])
+      );
+    }
+
+    return orders.map((order) => {
+      const productItems = order.items.filter((i) => i.item_type === "produto");
+      if (productItems.length === 0) {
+        return { ...order, order_unpaid_product_total: 0 };
+      }
+      // Produto inativo/removido não aparece para o cliente (RLS); nesse caso
+      // usa o preço gravado no item como fallback.
+      const orderPriceById = new Map(priceById);
+      for (const item of productItems) {
+        const productId = productIdByOrderItem.get(Number(item.item_id));
+        if (productId !== undefined && !orderPriceById.has(productId)) {
+          orderPriceById.set(productId, Number(item.item_price || 0));
+        }
+      }
+      const { remaining } = getAuthoritativeProductTotals(
+        productItems.map((i) => ({
+          item_id: productIdByOrderItem.get(Number(i.item_id)) ?? null,
+          quantity: i.item_quantity,
+          amount_paid: i.item_amount_paid ?? 0,
+          payment_status: i.item_payment_status,
+        })),
+        orderPriceById
+      );
+      return { ...order, order_unpaid_product_total: remaining };
+    });
+  } catch (err) {
+    console.warn("[historico] falha ao recalcular restante de produtos:", err);
+    return orders.map((order) => ({
+      ...order,
+      order_unpaid_product_total: fallbackRemaining(
+        order.items.filter((i) => i.item_type === "produto")
+      ),
+    }));
+  }
+}
 
 export default function HistoricoPage() {
   const router = useRouter();
@@ -90,9 +195,56 @@ export default function HistoricoPage() {
     amount: number;
   } | null>(null);
 
+  // Cancelamento de pedido simples (confirmação em dois passos)
+  const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
+  const [cancelingOrderId, setCancelingOrderId] = useState<string | null>(null);
+
   const openPayDialog = (item: OrderItem) => {
     setPayItem(item);
     setPayDialogOpen(true);
+  };
+
+  /**
+   * Cancela pedido simples (dono + pendente + sem pagamentos + sem OS).
+   * A RPC `cancel_own_order` revalida tudo no banco; o DELETE em cascade
+   * devolve o estoque dos produtos (trigger idempotente). Depois limpa o
+   * estado local de pagamento desse pedido (intenção MP + pendência do
+   * checkout, se for o mesmo).
+   */
+  const handleCancelOrder = async (order: Order) => {
+    setCancelingOrderId(order.order_id);
+    try {
+      const { data, error } = await supabase.rpc("cancel_own_order", {
+        p_order_id: order.order_id,
+      });
+      if (error) throw error;
+      const result = data as { ok?: boolean; error?: string } | null;
+      if (!result || result.ok === false) {
+        throw new Error(result?.error || "Não foi possível cancelar o pedido.");
+      }
+
+      clearClientIntentId("order", order.order_id);
+      try {
+        // Chave do checkout (app/checkout/page.tsx: PENDING_PAYMENT_KEY).
+        const raw = sessionStorage.getItem("arc_pending_payment");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.orderId === order.order_id) {
+            sessionStorage.removeItem("arc_pending_payment");
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+
+      setConfirmCancelOrderId(null);
+      toast.success("Pedido cancelado. O estoque dos produtos foi devolvido.");
+      fetchOrders();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível cancelar o pedido.");
+    } finally {
+      setCancelingOrderId(null);
+    }
   };
 
   const openRatingDialog = (item: OrderItem) => {
@@ -261,7 +413,7 @@ export default function HistoricoPage() {
           }),
         };
       }
-      setOrders(Object.values(grouped));
+      setOrders(await attachUnpaidProductTotals(Object.values(grouped)));
       setLoading(false);
       return;
     }
@@ -308,7 +460,7 @@ export default function HistoricoPage() {
       });
     }
 
-    setOrders(Object.values(grouped));
+    setOrders(await attachUnpaidProductTotals(Object.values(grouped)));
     setLoading(false);
   };
 
@@ -679,10 +831,18 @@ export default function HistoricoPage() {
             const anyItemCompleted = order.items.some(isItemDone);
 
             // Produtos ainda não pagos (pedido abandonado no checkout) → botão "Pagar"
-            const unpaidProductTotal = order.items
-              .filter((i) => i.item_type === "produto" && i.item_payment_status !== "pago")
-              .reduce((sum, i) => sum + (i.item_price || 0) * (i.item_quantity || 1), 0);
+            const unpaidProductTotal = order.order_unpaid_product_total ?? 0;
             const hasUnpaidProducts = unpaidProductTotal > 0;
+
+            // Pedido simples cancelável pelo cliente: pendente, sem item
+            // pago/parcial e sem OS vinculada. A RPC no banco revalida tudo.
+            const canCancelOrder =
+              order.order_status === "pendente" &&
+              order.items.length > 0 &&
+              order.items.every(
+                (i) => !["pago", "pago_parcial"].includes(i.item_payment_status || "")
+              ) &&
+              order.items.every((i) => !i.item_service_order_id);
 
             return (
               <div
@@ -793,6 +953,45 @@ export default function HistoricoPage() {
                       Pagar produtos — {formatCurrency(unpaidProductTotal)}
                     </button>
                   )}
+
+                  {/* Cancelar pedido simples (dois passos: clique + confirmar) */}
+                  {canCancelOrder &&
+                    (confirmCancelOrderId === order.order_id ? (
+                      <div className="mt-3 flex items-center gap-2">
+                        <button
+                          onClick={() => handleCancelOrder(order)}
+                          disabled={cancelingOrderId === order.order_id}
+                          className="flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-50"
+                          style={{
+                            backgroundColor: "rgba(227,6,19,0.15)",
+                            color: "#ff6b6b",
+                            border: "1px solid rgba(227,6,19,0.4)",
+                          }}
+                        >
+                          {cancelingOrderId === order.order_id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <XCircle className="h-4 w-4" />
+                          )}
+                          Confirmar cancelamento
+                        </button>
+                        <button
+                          onClick={() => setConfirmCancelOrderId(null)}
+                          disabled={cancelingOrderId === order.order_id}
+                          className="rounded-xl border border-white/10 px-4 py-2.5 text-sm text-white/60 transition-colors hover:bg-white/[0.05]"
+                        >
+                          Voltar
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmCancelOrderId(order.order_id)}
+                        className="mt-3 flex items-center gap-1.5 text-[11px] font-medium text-white/40 transition-colors hover:text-[#ff6b6b]"
+                      >
+                        <XCircle className="h-3 w-3" />
+                        Cancelar pedido
+                      </button>
+                    ))}
 
                   {/* Botão PDF */}
                   {allItemsCompleted ? (

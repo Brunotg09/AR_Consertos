@@ -4,10 +4,31 @@ import {
   getItemRemaining,
   getRemainingOrderTotal,
   isOrderPayable,
+  isPaymentStatusPaid,
+  isPaymentStatusPartial,
   mapItemStatusToServiceStatus,
   mapServiceStatusToItemStatus,
   resolvePaymentOutcome,
 } from "../../src/lib/order-status";
+
+test.describe("isPaymentStatusPaid / isPaymentStatusPartial", () => {
+  test("reconhece pago nos dois idiomas (item em PT, OS em EN)", () => {
+    expect(isPaymentStatusPaid("pago")).toBe(true);
+    expect(isPaymentStatusPaid("paid")).toBe(true);
+    expect(isPaymentStatusPaid("pendente")).toBe(false);
+    expect(isPaymentStatusPaid("pending")).toBe(false);
+    expect(isPaymentStatusPaid(null)).toBe(false);
+    expect(isPaymentStatusPaid(undefined)).toBe(false);
+  });
+
+  test("reconhece parcial nos dois idiomas", () => {
+    expect(isPaymentStatusPartial("pago_parcial")).toBe(true);
+    expect(isPaymentStatusPartial("partial")).toBe(true);
+    expect(isPaymentStatusPartial("pago")).toBe(false);
+    expect(isPaymentStatusPartial("paid")).toBe(false);
+    expect(isPaymentStatusPartial("cancelado")).toBe(false);
+  });
+});
 
 test.describe("mapServiceStatusToItemStatus", () => {
   test("converte inglês (OS) para português (item) sem estourar o CHECK", () => {

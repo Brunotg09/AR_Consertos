@@ -21,15 +21,32 @@ const TEMPLATES = [
   { id: "admin_alert", label: "🚨 Alerta interno", desc: "Alerta do painel admin" },
 ] as const;
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 /**
  * Registra o SW dedicado de push (/push-sw.js) e espera ativar.
  * NÃO usa navigator.serviceWorker.ready puro (fica pending para sempre em dev)
  */
 async function setupServiceWorker(addLog: (msg: string) => void): Promise<ServiceWorkerRegistration | null> {
   try {
-    const existing = await navigator.serviceWorker.getRegistration("/push-sw.js");
+    // getRegistration() compara SCOPE, não URL do script — por isso buscamos
+    // em getRegistrations() pelo scriptURL '/push-sw.js'.
+    const regs = await navigator.serviceWorker.getRegistrations();
+    const existing = regs.find((r) => {
+      const url = r.active?.scriptURL || r.installing?.scriptURL || r.waiting?.scriptURL || "";
+      return url.includes("/push-sw.js");
+    });
     if (existing) {
-      addLog(`✅ SW push já registrado (active=${!!existing.active})`);
+      addLog(`✅ SW push já registrado (active=${!!existing.active}, scope=${existing.scope})`);
       return existing;
     }
 
@@ -76,9 +93,14 @@ async function setupServiceWorker(addLog: (msg: string) => void): Promise<Servic
  */
 async function subscribeToPush(reg: ServiceWorkerRegistration, addLog: (msg: string) => void) {
   try {
+    const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+    const applicationServerKey = vapidKey
+      ? (urlBase64ToUint8Array(vapidKey) as unknown as BufferSource)
+      : undefined;
+
     const subPromise = reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || undefined,
+      applicationServerKey,
     });
     const subTimeout = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error("subscribe timeout")), 5000)
@@ -177,19 +199,33 @@ export function PushTestButton() {
       }
 
       if (res.ok && data.ok) {
+        const totalSubs = typeof data.totalSubscriptions === "number" ? data.totalSubscriptions : data.admins;
         const msg =
           data.sent > 0
-            ? `✅ Enviado para ${data.sent}/${data.admins} dispositivos`
+            ? `✅ Enviado para ${data.sent}/${totalSubs} dispositivos (${data.adminsWithSubscription ?? "?"}/${data.admins} admins)`
             : "⚠️ Nenhum dispositivo com permissão de push encontrado";
         setLastResult(msg);
         addLog(`🎉 ${msg}`);
 
         if (Array.isArray(data.detail) && data.detail.length > 0) {
           for (const d of data.detail) {
+            const stats =
+              typeof d.subscriptions === "number"
+                ? ` (${d.sent}/${d.subscriptions} enviados${d.deleted ? `, ${d.deleted} removidas` : ""})`
+                : "";
             addLog(
-              `   ${d.hasSubscription ? "✅" : "❌"} ${d.email} — ${
-                d.hasSubscription ? "tem subscription" : "SEM subscription (precisa permitir notificações)"
+              `   ${d.hasSubscription ? (d.sent > 0 ? "✅" : "⚠️") : "❌"} ${d.email} — ${
+                d.hasSubscription ? `tem subscription${stats}` : "SEM subscription (precisa permitir notificações)"
               }`
+            );
+          }
+        }
+
+        if (Array.isArray(data.failures) && data.failures.length > 0) {
+          addLog(`⚠️ Falhas (${data.failures.length}):`);
+          for (const f of data.failures) {
+            addLog(
+              `   • ${f.email} [${f.subId}] ${f.host || "?"} HTTP ${f.statusCode ?? "?"}${f.deleted ? " (limpa do banco)" : ""}: ${f.error}`
             );
           }
         }

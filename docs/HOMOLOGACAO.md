@@ -189,8 +189,8 @@ SELECT pg_get_functiondef('public.get_service_net_total(uuid)'::regprocedure);
 Spec: `docs/superpowers/specs/2026-11-30-pagamentos-regras-negocio-design.md` ·
 Plano: `docs/superpowers/plans/2026-11-30-pagamentos-regras-negocio.md`.
 
-**Nenhuma destas três foi aplicada ainda.** São idempotentes e vão **nesta
-ordem exata** (cada uma depende da anterior), no SQL Editor ou `psql`:
+**Nenhuma destas migrações de pagamento foi aplicada ainda.** São idempotentes e
+vão **nesta ordem exata** (cada uma depende da anterior), no SQL Editor ou `psql`:
 
 | # | Arquivo | O que faz |
 | --- | --- | --- |
@@ -198,7 +198,10 @@ ordem exata** (cada uma depende da anterior), no SQL Editor ou `psql`:
 | 2 | `20261130222850_fix_get_service_net_total_service_role.sql` + `20261130230645_partner_subscriptions_started_expires.sql` | já aplicadas (contexto) |
 | **3** | **`20261201021526_pagamentos_regras_negocio.sql`** (T2) | ledger `payment_events`, colunas de assinatura (`grace_ends_at`, `promo_payments_count`, `mp_transaction_amount`, `trial_ends_at`…), índices, backfill. **Aborta listando IDs** se houver mais de uma assinatura vigente por parceiro — resolver na mão antes de seguir |
 | **4** | **`20261201144125_payment_event_rpc.sql`** (T3 + guarda do T4) | RPC `record_payment_event`: saldo derivado do ledger, idempotência por `external_event_key`/`refund_id`, guarda anti-dupla-contagem de `approved` por `(target, mp_payment_id)`, promoção/carência/transição de preço, reativação só dentro da carência |
-| **5** | **`20261201173000_preapproval_ativacao_carencia.sql`** (T5/T7/T10) | `process_mp_preapproval_webhook`: `authorized` grava `launch_offer_used_at` + inicia promoção; `paused`/`rejected` abre carência de 7 dias (primeira data-limite preservada, sem reverter downgrade deliberado). `admin_cancel_partner_subscription` e `admin_set_partner_plan` cancelam **toda** assinatura vigente (o índice parcial da T2 rejeita INSERT com outra vigente). Grants: a RPC de webhook passa a ser só `service_role` |
+| **5** | **`20261230000000_manual_payments_ledger.sql`** | cria `order_items.remaining_amount`, grava pagamentos manuais e o crédito síncrono do MP no ledger e evita que webhook sobrescreva pagamento “por fora” anterior |
+| **6** | **`20261230000001_enforce_order_item_price_discount.sql`** | trigger do preço autoritativo aplica `discount_percentage` (mesmo preço da vitrine); corrige cobrança a mais em produto com desconto (R$ 68 c/ 8% off: pedido 125,12 × cobrança 136,00) |
+| **7** | **`20261230000002_cancel_own_order.sql`** | RPC `cancel_own_order`: cliente cancela pedido simples (dono + pendente + sem itens pagos/parciais + sem OS); DELETE em cascade devolve o estoque via trigger. Só `authenticated` |
+| **8** | **`20261201173000_preapproval_ativacao_carencia.sql`** (T5/T7/T10) | `process_mp_preapproval_webhook`: `authorized` grava `launch_offer_used_at` + inicia promoção; `paused`/`rejected` abre carência de 7 dias (primeira data-limite preservada, sem reverter downgrade deliberado). `admin_cancel_partner_subscription` e `admin_set_partner_plan` cancelam **toda** assinatura vigente (o índice parcial da T2 rejeita INSERT com outra vigente). Grants: a RPC de webhook passa a ser só `service_role` |
 
 **Smoke checks após aplicar:**
 
@@ -213,6 +216,18 @@ SELECT column_name FROM information_schema.columns
 
 -- T3: a RPC existe e é a nova (guarda de reativação + dedupe de approved)
 SELECT pg_get_functiondef('public.record_payment_event(text,text,text,text,text,text,numeric,text,text,jsonb)'::regprocedure);
+
+-- Manual ledger (30/12): coluna do item e funções com evento no ledger
+SELECT column_name FROM information_schema.columns
+ WHERE table_name = 'order_items' AND column_name = 'remaining_amount';
+SELECT pg_get_functiondef('public.credit_order_item_payment(integer,numeric,text,text,text)'::regprocedure);
+SELECT pg_get_functiondef('public.register_so_payment(uuid,numeric,text,text)'::regprocedure);
+-- esperado nas duas: INSERT INTO public.payment_events ... 'approved'
+
+-- Preço autoritativo com desconto (30/12)
+SELECT pg_get_functiondef('public.enforce_authoritative_order_item_price()'::regprocedure);
+-- esperado: CASE WHEN COALESCE(discount_percentage, 0) > 0
+--             THEN round(price * (1 - discount_percentage / 100), 2)
 
 -- T5/T7: webhook de preapproval é só service_role e tem a guarda de carência
 SELECT pg_get_functiondef('public.process_mp_preapproval_webhook(text,text,jsonb)'::regprocedure);

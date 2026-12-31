@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase-server";
-import { sendPushToUsers } from "@/lib/push-server";
+import { sendPushToUsersDetailed } from "@/lib/push-server";
 import { pushTemplates } from "@/lib/push-templates";
 import { reportOperationalError } from "@/lib/system-event-store";
 
@@ -188,23 +188,74 @@ export async function POST(req: Request) {
       }
     }
 
-    // Enviar push para todos os admins
-    const sent = await sendPushToUsers(adminIds, payload);
+    // Enviar push para todos os admins com diagnóstico detalhado
+    const delivery = await sendPushToUsersDetailed(adminIds, payload);
 
-    const withoutSub = adminEmails.filter((a) => !a.hasSubscription).length;
+    const perUser = new Map<string, { total: number; sent: number; failed: number; deleted: number }>();
+    for (const item of delivery.items) {
+      const cur = perUser.get(item.userId) || { total: 0, sent: 0, failed: 0, deleted: 0 };
+      cur.total += 1;
+      if (item.ok) cur.sent += 1;
+      else cur.failed += 1;
+      if (item.deleted) cur.deleted += 1;
+      perUser.set(item.userId, cur);
+    }
+
+    const emailById = new Map<string, string>();
+    if (serviceKey && supabaseUrl) {
+      const { createClient } = await import("@supabase/supabase-js");
+      const admin = createClient(supabaseUrl, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data: privs } = await admin
+        .from("user_private")
+        .select("id, email")
+        .in("id", adminIds);
+      for (const p of privs || []) {
+        emailById.set(p.id as string, (p.email as string) || "desconhecido");
+      }
+    }
+
+    const enrichedDetail = adminEmails.map((a) => {
+      const uid = Array.from(emailById.entries()).find(([, em]) => em === a.email)?.[0];
+      const stats = uid ? perUser.get(uid) : undefined;
+      return {
+        ...a,
+        subscriptions: stats?.total ?? 0,
+        sent: stats?.sent ?? 0,
+        failed: stats?.failed ?? 0,
+        deleted: stats?.deleted ?? 0,
+      };
+    });
+
+    const failures = delivery.items
+      .filter((i) => !i.ok)
+      .map((i) => ({
+        email: emailById.get(i.userId) || i.userId.slice(0, 8),
+        subId: i.id.slice(0, 8),
+        host: i.endpointHost,
+        statusCode: i.statusCode,
+        error: i.error,
+        deleted: i.deleted,
+      }));
+
+    const withoutSub = enrichedDetail.filter((a) => !a.hasSubscription).length;
 
     return NextResponse.json({
       ok: true,
-      sent,
+      sent: delivery.sent,
+      failed: delivery.failed,
+      deleted: delivery.deleted,
       admins: adminIds.length,
       adminsWithSubscription: withSubscription,
-      totalSubscriptions,
+      totalSubscriptions: delivery.total,
       adminsWithoutSubscription: withoutSub,
-      detail: adminEmails,
+      detail: enrichedDetail,
+      failures,
       message:
-        sent > 0
-          ? `Push enviado para ${sent}/${adminIds.length} dispositivos`
-          : "Nenhum dispositivo com permissão de push encontrado — os admins precisam acessar o site e permitir notificações",
+        delivery.sent > 0
+          ? `Push enviado para ${delivery.sent}/${delivery.total} dispositivos (${withSubscription}/${adminIds.length} admins inscritos)`
+          : "Nenhum dispositivo recebeu o push — os admins precisam acessar o site e permitir notificações",
     });
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : "Erro interno";

@@ -8,6 +8,10 @@ import { ServiceIcon } from "@/components/ServiceIcon";
 import { CartProductItem, CartServiceItem, getServicePrice, useCart } from "@/contexts/CartContext";
 import { useAuth } from "@/hooks/useAuth";
 import { sendOrderEmail } from "@/lib/email";
+import {
+  effectiveProductPrice,
+  getAuthoritativeProductTotals,
+} from "@/lib/mercadopago-payment";
 import { supabase } from "@/lib/supabase";
 import {
     AlertTriangle,
@@ -143,10 +147,66 @@ export default function CheckoutPage() {
     customerName: string;
   } | null>(null);
 
-  // Restaura um pagamento pendente caso a aba recarregue (ex.: PWA/troca de aba).
+  // Restaura um pagamento pendente caso a aba recarregue (ex.: PWA/troca de
+  // aba). O `amount` persistido pode estar DESATUALIZADO (gravado antes de uma
+  // correção de preço/desconto): recalcula o restante autoritativo a partir de
+  // products + amount_paid — a mesma regra do /api/mercadopago/pay — para o
+  // modal nunca cobrar fora do validado pelo servidor.
   useEffect(() => {
     const saved = readPendingPayment();
-    if (saved) setPendingPayment(saved);
+    if (!saved) return;
+    setPendingPayment(saved);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: rows } = await supabase
+          .from("order_items")
+          .select("item_id, quantity, amount_paid")
+          .eq("order_id", saved.orderId)
+          .eq("item_type", "produto");
+        const productIds = Array.from(
+          new Set(
+            (rows || [])
+              .map((it: any) => Number(it.item_id))
+              .filter((n: number) => Number.isFinite(n))
+          )
+        );
+        if (productIds.length === 0) return;
+        const { data: prods } = await supabase
+          .from("products")
+          .select("id, price, discount_percentage")
+          .in("id", productIds);
+        const effById = new Map(
+          (prods || []).map((p: any) => [
+            Number(p.id),
+            effectiveProductPrice(Number(p.price || 0), p.discount_percentage),
+          ])
+        );
+        const { remaining } = getAuthoritativeProductTotals(
+          (rows || []).map((it: any) => ({
+            item_id: Number(it.item_id),
+            quantity: Number(it.quantity || 0),
+            amount_paid: Number(it.amount_paid || 0),
+          })),
+          effById
+        );
+        if (cancelled || remaining <= 0) return;
+        const fresh: typeof saved = {
+          ...saved,
+          amount: Math.round(remaining * 100) / 100,
+        };
+        if (fresh.amount !== saved.amount) {
+          setPendingPayment(fresh);
+          persistPendingPayment(fresh);
+        }
+      } catch {
+        /* falha no recálculo: mantém o amount persistido */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const [loading, setLoading] = useState(false);
@@ -410,6 +470,9 @@ export default function CheckoutPage() {
     const needsOrder = products.length > 0 || normalServices.length > 0 || partnerServicesWithoutInterval.length > 0;
 
     let orderId: string | null = null;
+    // Preço real gravado em order_items (trigger aplica products.price). Usado
+    // para cobrar no MP o mesmo valor que o servidor valida.
+    let authoritativeProductTotal: number | null = null;
 
     if (needsOrder) {
       const { data: orderData, error: orderError } = await supabase
@@ -497,6 +560,41 @@ export default function CheckoutPage() {
           // Apaga o pedido órfão (sem itens) para não poluir o histórico.
           await supabase.from("orders").delete().eq("id", orderId);
           return;
+        }
+
+        // Preço autoritativo = products.price COM desconto aplicado
+        // (effectiveProductPrice) — a MESMA regra do /api/mercadopago/pay e do
+        // /historico. Não depende do preço salvo em order_items: mesmo com o
+        // trigger desatualizado, a cobrança bate com a validação do servidor
+        // e com o total do pedido (bug real de 30/12: item salvo a 68,
+        // pedido 125,12, cobrança 136).
+        if (products.length > 0) {
+          const productIds = Array.from(
+            new Set(
+              products
+                .map((p) => Number(p.productId))
+                .filter((n) => Number.isFinite(n))
+            )
+          );
+          const { data: productRows } = await supabase
+            .from("products")
+            .select("id, price, discount_percentage")
+            .in("id", productIds);
+          const effById = new Map(
+            (productRows || []).map((r: any) => [
+              Number(r.id),
+              effectiveProductPrice(Number(r.price || 0), r.discount_percentage),
+            ])
+          );
+          // Produto inativo/removido some da RLS do cliente: cai no preço do
+          // carrinho (que já nasceu com o desconto da vitrine).
+          authoritativeProductTotal = products.reduce(
+            (sum, it) =>
+              sum +
+              (effById.get(Number(it.productId)) ?? Number(it.price || 0)) *
+                Number(it.quantity || 0),
+            0
+          );
         }
       }
     }
@@ -637,10 +735,12 @@ export default function CheckoutPage() {
     setLoading(false);
 
     const subIds = Object.values(subscriptionMap);
-    const productTotal = productItems.reduce(
-      (sum, p) => sum + Number(p.price) * Number(p.quantity),
-      0
-    );
+    const productTotal =
+      authoritativeProductTotal ??
+      productItems.reduce(
+        (sum, p) => sum + Number(p.price) * Number(p.quantity),
+        0
+      );
     const needsProductPayment =
       productItems.length > 0 &&
       productTotal > 0 &&
@@ -651,6 +751,12 @@ export default function CheckoutPage() {
       const pp = { orderId, amount: productTotal, subIds, customerName: clientName };
       setPendingPayment(pp);
       persistPendingPayment(pp);
+      // O pedido JÁ foi criado: limpa o carrinho agora, sem esperar o
+      // finishPaymentFlow. Antes os itens ficavam no localStorage e se
+      // misturavam a uma compra nova — duplicando itens/estoque e criando
+      // pedidos "antigos" (bug real de 30/12). O pedido pendente continua
+      // pagável pelo /historico.
+      clearCart();
       return;
     }
 
@@ -658,7 +764,11 @@ export default function CheckoutPage() {
     await finalizeCheckout(orderId, subIds, clientName);
   };
 
-  if (items.length === 0) {
+  // Carrinho vazio SÓ mostra a tela de vazio quando não há pagamento
+  // pendente em andamento: o pedido já criado (aguardando PIX/cartão ou
+  // "pagar depois") precisa continuar renderizando o modal, mesmo com o
+  // carrinho limpo no ato da criação do pedido.
+  if (items.length === 0 && !pendingPayment) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6 lg:py-24">
         <div

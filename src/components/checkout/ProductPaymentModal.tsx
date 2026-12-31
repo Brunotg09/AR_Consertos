@@ -1,6 +1,18 @@
 "use client";
 
-import { getOrCreateClientIntentId } from "@/lib/payment-intent";
+import {
+  clearClientIntentId,
+  getOrCreateClientIntentId,
+} from "@/lib/payment-intent";
+import {
+  BRAND_LABEL,
+  MP_PUBLIC_KEY,
+  detectBrand,
+  formatCardNumber,
+  formatExpiry,
+  loadMpSdk,
+  resolvePaymentMethodId,
+} from "@/lib/mercadopago-client";
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -14,6 +26,7 @@ import {
   Sparkles,
   ArrowRight,
   Smartphone,
+  X,
 } from "lucide-react";
 import {
   Dialog,
@@ -41,79 +54,8 @@ interface Props {
 
 type Method = "pix" | "debit_card" | "credit_card";
 
-const PUBLIC_KEY = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY || "";
-
 /** Chave por pedido p/ lembrar o método escolhido mesmo se a aba/recarregar. */
 const methodKey = (orderId: string) => `arc_pay_method_${orderId}`;
-
-/** Carrega o SDK do Mercado Pago (v2) sob demanda. */
-function loadMpSdk(): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const w = window as any;
-    if (w.MercadoPago) return resolve(w.MercadoPago);
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[data-mp-sdk="true"]'
-    );
-    if (existing) {
-      existing.addEventListener("load", () => resolve(w.MercadoPago));
-      existing.addEventListener("error", () =>
-        reject(new Error("Falha ao carregar SDK do Mercado Pago"))
-      );
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://sdk.mercadopago.com/js/v2";
-    script.async = true;
-    script.dataset.mpSdk = "true";
-    const timeout = setTimeout(() => {
-      reject(new Error("Timeout ao carregar SDK do Mercado Pago (SDK)"));
-    }, 15000);
-    script.onload = () => {
-      clearTimeout(timeout);
-      resolve(w.MercadoPago);
-    };
-    script.onerror = () => {
-      clearTimeout(timeout);
-      console.error("[MP/card] falha ao baixar o script do SDK:", script.src);
-      reject(new Error("Falha ao carregar SDK do Mercado Pago"));
-    };
-    document.body.appendChild(script);
-  });
-}
-
-/** Fallback de detecção de bandeira (o token do MP traz o authoritative payment_method_id). */
-function detectBrand(value: string): string {
-  const n = value.replace(/\D/g, "");
-  if (/^4/.test(n)) return "visa";
-  if (/^(5[1-5]|2[2-7])/.test(n)) return "master";
-  if (/^3[47]/.test(n)) return "amex";
-  if (/^(606282|3841)/.test(n)) return "hipercard";
-  if (/^(4011|4312|4389|5041|5066|5067|5090|6277|6362|6363|65)/.test(n)) return "elo";
-  if (/^3(?:0[0-5]|[68])/.test(n)) return "diners";
-  if (/^6(?:011|4[4-9]|5)/.test(n)) return "discover";
-  return "visa";
-}
-
-const BRAND_LABEL: Record<string, string> = {
-  visa: "Visa",
-  master: "Mastercard",
-  amex: "Amex",
-  hipercard: "Hipercard",
-  elo: "Elo",
-  diners: "Diners",
-  discover: "Discover",
-};
-
-function formatCardNumber(value: string): string {
-  const n = value.replace(/\D/g, "").slice(0, 16);
-  return n.replace(/(.{4})/g, "$1 ").trim();
-}
-
-function formatExpiry(value: string): string {
-  const n = value.replace(/\D/g, "").slice(0, 4);
-  if (n.length <= 2) return n;
-  return `${n.slice(0, 2)}/${n.slice(2)}`;
-}
 
 /** Verifica no banco se os itens de produto do pedido já foram pagos. */
 async function fetchOrderPaid(orderId: string): Promise<boolean> {
@@ -198,6 +140,14 @@ export default function ProductPaymentModal({
   const [cardCvv, setCvv] = useState("");
   const [cardCpf, setCpf] = useState("");
 
+  // A intenção acompanha pedido + valor + MÉTODO: o mesmo pedido pode ter
+  // cobranças diferentes (ex.: pagamento parcial anterior no admin) sem
+  // colidir, e PIX→cartão no mesmo valor precisa de chaves de idempotência
+  // distintas (senão o MP devolve o PIX pendente no lugar do cartão).
+  const clientIntentId = () =>
+    getOrCreateClientIntentId("order", orderId, undefined, amount, method);
+  const clearIntent = () => clearClientIntentId("order", orderId);
+
   const orderRef = orderId.slice(0, 8).toUpperCase();
   const amountLabel = amount.toFixed(2).replace(".", ",");
   const brand = detectBrand(cardNumber);
@@ -237,7 +187,7 @@ export default function ProductPaymentModal({
       /* ignore */
     }
     // Pré-carrega o SDK em segundo plano ao escolher cartão (pagar fica instantâneo)
-    if (m !== "pix" && PUBLIC_KEY) loadMpSdk().catch(() => {});
+    if (m !== "pix" && MP_PUBLIC_KEY) loadMpSdk().catch(() => {});
   };
 
   // Bloqueia fechamento externo (clique fora / ESC / X): força o cliente a escolher
@@ -270,6 +220,7 @@ export default function ProductPaymentModal({
       const isPaid = await fetchOrderPaid(orderId);
       if (isPaid) {
         stopPolling();
+        clearIntent();
         setPaid(true);
         toast.success("Pagamento aprovado!");
         setTimeout(() => {
@@ -299,7 +250,7 @@ export default function ProductPaymentModal({
         orderId,
         paymentMethod: "pix",
         amount,
-        clientIntentId: getOrCreateClientIntentId("order", orderId),
+        clientIntentId: clientIntentId(),
       };
       const res = await fetch("/api/mercadopago/pay", {
         method: "POST",
@@ -317,7 +268,22 @@ export default function ProductPaymentModal({
         setQrBase64(data.qrCodeBase64 || null);
         setPixSeconds(0);
         toast.info("Pague com PIX para concluir");
+        return;
       }
+      if (data.status === "approved" || data.reused) {
+        clearIntent();
+        setPaid(true);
+        toast.success("Pagamento aprovado!");
+        setTimeout(() => {
+          reset();
+          onComplete();
+        }, 1600);
+        return;
+      }
+      toast.error(
+        data?.error ||
+          "Mercado Pago não retornou o QR Code PIX. Tente novamente."
+      );
     } catch (e) {
       console.error("[MP/modal] payPix erro:", e);
       toast.error("Erro de conexão");
@@ -327,7 +293,7 @@ export default function ProductPaymentModal({
   };
 
   const payCard = async () => {
-    if (!PUBLIC_KEY) {
+    if (!MP_PUBLIC_KEY) {
       toast.error("Pagamento por cartão não configurado (chave pública)");
       return;
     }
@@ -342,17 +308,14 @@ export default function ProductPaymentModal({
     setLoading(true);
     try {
       const MP = await loadMpSdk();
-      const mp = new MP(PUBLIC_KEY);
+      const mp = new MP(MP_PUBLIC_KEY);
 
       // payment_method_id confiável: detectado pelo BIN junto ao Mercado Pago
-      let pmId = "";
-      try {
-        const pm = await mp.getPaymentMethods({ bin: digits.slice(0, 8) });
-        pmId = pm?.results?.[0]?.id || "";
-      } catch (e) {
-        console.warn("[MP/card] getPaymentMethods falhou:", e);
-      }
-      if (!pmId) pmId = brand;
+      const pmId = await resolvePaymentMethodId(
+        mp,
+        digits,
+        method === "debit_card" ? "debit_card" : "credit_card"
+      );
 
       const tokenRes = await mp.createCardToken({
         cardNumber: digits,
@@ -380,7 +343,8 @@ export default function ProductPaymentModal({
           cardToken,
           cardPaymentMethodId: pmId,
           installments: 1,
-          clientIntentId: getOrCreateClientIntentId("order", orderId),
+          payerCpf: cardCpf.replace(/\D/g, ""),
+          clientIntentId: clientIntentId(),
         }),
       });
       const data = await res.json();
@@ -391,6 +355,7 @@ export default function ProductPaymentModal({
       }
 
       if (data.status === "approved") {
+        clearIntent();
         setPaid(true);
         toast.success("Pagamento aprovado!");
         setTimeout(() => {
@@ -568,10 +533,25 @@ export default function ProductPaymentModal({
                 </DialogDescription>
               </div>
             </div>
-            <span className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] text-white/50">
-              <ShieldCheck className="h-3 w-3 text-[#22c55e]" />
-              MP
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-[10px] text-white/50">
+                <ShieldCheck className="h-3 w-3 text-[#22c55e]" />
+                MP
+              </span>
+              {/* X explícito: mesma saída do "Pagar depois" — o pedido fica
+                  pendente (estoque reservado) e dá para pagar pelo histórico.
+                  Clique fora/ESC continuam bloqueados de propósito. */}
+              <button
+                type="button"
+                onClick={handlePayLater}
+                disabled={loading || paid}
+                aria-label="Fechar — o pedido fica pendente"
+                title="Fechar (o pedido fica pendente; dá para pagar depois no histórico)"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-white/60 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-50"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Passos */}

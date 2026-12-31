@@ -76,6 +76,25 @@ export async function createPaymentWithSplitFallback(input: {
   };
 }
 
+/**
+ * Preço efetivo do produto: preço base menos o desconto cadastrado
+ * (`products.discount_percentage`) — o MESMO preço exibido e pago na vitrine.
+ *
+ * Totais autoritativos (checkout, histórico, /api/mercadopago/pay e o trigger
+ * `enforce_authoritative_order_item_price`) DEVEM usar este valor. Usar o
+ * `products.price` cru cobrava a mais em produto com desconto (bug real de
+ * 30/12: R$ 68 com 8% off × 2 → pedido R$ 125,12, cobrança R$ 136,00).
+ */
+export function effectiveProductPrice(
+  price: number,
+  discountPercentage?: number | null
+): number {
+  const base = Number(price) || 0;
+  const disc = Number(discountPercentage) || 0;
+  if (!(disc > 0)) return Math.round(base * 100) / 100;
+  return Math.round(base * (1 - disc / 100) * 100) / 100;
+}
+
 export interface ProductItemLike {
   item_id?: string | number | null;
   quantity?: number | null;
@@ -120,4 +139,28 @@ export function getAuthoritativeProductTotals(
     paid,
     remaining: Math.round((total - paid) * 100) / 100,
   };
+}
+
+/**
+ * E-mail do pagador enviado ao Mercado Pago.
+ *
+ * Regra descoberta empiricamente (30/12 — erro MP 2034 "Invalid users
+ * involved"): em conta REAL com credencial `TEST-`, o MP RECUSA pagador
+ * `@testuser.com` (400). E-mail normal funciona — inclusive o do próprio
+ * vendedor (testado: PIX de diagnóstico criado e cancelado com sucesso).
+ * O `@testuser.com` só seria exigido numa conta de vendedor de teste
+ * ("Contas de teste", credenciais `APP_USR-`), o que NÃO é o caso deste
+ * projeto.
+ *
+ * Portanto: usa o e-mail do usuário logado; se ausente (ou se for
+ * `@testuser.com`, que o MP rejeitaria), cai no e-mail institucional.
+ */
+export function resolveMercadoPagoPayerEmail(
+  userEmail: string | null | undefined
+): string {
+  const email = (userEmail || "").trim();
+  if (!email || /@testuser\.com$/i.test(email)) {
+    return "pagamento@arconsertos.com.br";
+  }
+  return email;
 }

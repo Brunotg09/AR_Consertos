@@ -1,10 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, QrCode, CreditCard, Copy, CheckCircle2 } from "lucide-react";
+import { Loader2, QrCode, CreditCard, Copy, CheckCircle2, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { resolvePaymentOutcome } from "@/lib/order-status";
-import { getOrCreateClientIntentId } from "@/lib/payment-intent";
+import {
+  clearClientIntentId,
+  getOrCreateClientIntentId,
+} from "@/lib/payment-intent";
+import {
+  BRAND_LABEL,
+  MP_PUBLIC_KEY,
+  detectBrand,
+  formatCardNumber,
+  formatExpiry,
+  loadMpSdk,
+  resolvePaymentMethodId,
+} from "@/lib/mercadopago-client";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +60,15 @@ export default function PaymentDialog({
   const [paid, setPaid] = useState(false);
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Valor já pago no início da cobrança (confirma também pagamentos parciais). */
+  const baselinePaidRef = useRef<number | null>(null);
+
+  // Cartão (tokenizado no browser via SDK do Mercado Pago)
+  const [cardNumber, setCardNumber] = useState("");
+  const [cardName, setCardName] = useState("");
+  const [cardExpiry, setCardExpiry] = useState("");
+  const [cardCvv, setCardCvv] = useState("");
+  const [cardCpf, setCardCpf] = useState("");
 
   const { settings } = useSeasonalTheme();
   const primary = settings?.primary_color || "#C9A84C";
@@ -66,6 +87,22 @@ export default function PaymentDialog({
     ? Math.abs(parsedAmount - remainingAmount) < 0.01
     : isValidAmount;
 
+  const brand = detectBrand(cardNumber);
+  const brandKnown = cardNumber.replace(/\D/g, "").length >= 6 && !!BRAND_LABEL[brand];
+
+  // Intenção estável por OS + valor + MÉTODO (retries do mesmo valor não
+  // duplicam; mudar o valor ou o método — PIX→cartão — gera nova intenção
+  // para o banco/MP aceitarem a nova cobrança sem replay da anterior).
+  const clientIntentId = () =>
+    getOrCreateClientIntentId(
+      "service_order",
+      serviceOrderId,
+      undefined,
+      parsedAmount,
+      method
+    );
+  const clearIntent = () => clearClientIntentId("service_order", serviceOrderId);
+
   const reset = () => {
     if (pollRef.current) {
       clearInterval(pollRef.current);
@@ -78,6 +115,12 @@ export default function PaymentDialog({
     setCopied(false);
     setPaid(false);
     setAwaitingConfirmation(false);
+    setCardNumber("");
+    setCardName("");
+    setCardExpiry("");
+    setCardCvv("");
+    setCardCpf("");
+    baselinePaidRef.current = null;
   };
 
   /**
@@ -98,14 +141,20 @@ export default function PaymentDialog({
       try {
         const { data } = await supabase
           .from("service_orders")
-          .select("payment_status")
+          .select("payment_status, amount_paid")
           .eq("id", serviceOrderId)
           .maybeSingle();
 
-        if (data?.payment_status === "paid") {
+        const currentPaid = Number(data?.amount_paid || 0);
+        const baseline = baselinePaidRef.current;
+        const newlyPaid =
+          baseline !== null && currentPaid > baseline + 0.001;
+
+        if (data?.payment_status === "paid" || newlyPaid) {
           if (pollRef.current) clearInterval(pollRef.current);
           pollRef.current = null;
           setAwaitingConfirmation(false);
+          clearIntent();
           setPaid(true);
           toast.success("Pagamento aprovado!");
           onPaid?.();
@@ -145,20 +194,101 @@ export default function PaymentDialog({
       );
       return;
     }
+
+    let cardToken: string | undefined;
+    let pmId: string | undefined;
+
+    if (method !== "pix") {
+      if (!MP_PUBLIC_KEY) {
+        toast.error("Pagamento por cartão não configurado (chave pública)");
+        return;
+      }
+      const digits = cardNumber.replace(/\D/g, "");
+      if (digits.length < 13) {
+        toast.error("Número do cartão inválido");
+        return;
+      }
+      if (!cardName.trim()) {
+        toast.error("Informe o nome impresso no cartão");
+        return;
+      }
+      const [mm, yy] = cardExpiry.split("/");
+      if (!mm || !yy || Number(mm) < 1 || Number(mm) > 12) {
+        toast.error("Validade inválida (MM/AA)");
+        return;
+      }
+      if (cardCvv.length < 3) {
+        toast.error("CVV inválido");
+        return;
+      }
+      if (cardCpf.replace(/\D/g, "").length !== 11) {
+        toast.error("CPF do titular inválido");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const MP = await loadMpSdk();
+        const mp = new MP(MP_PUBLIC_KEY, { locale: "pt-BR" });
+        pmId = await resolvePaymentMethodId(mp, digits, method);
+        const tokenRes = await mp.createCardToken({
+          cardNumber: digits,
+          cardholderName: cardName.trim(),
+          cardExpirationMonth: mm.trim().padStart(2, "0"),
+          cardExpirationYear: `20${yy.trim()}`,
+          securityCode: cardCvv,
+          identificationType: "CPF",
+          identificationNumber: cardCpf.replace(/\D/g, ""),
+        });
+        cardToken = tokenRes?.id;
+        if (!cardToken) {
+          toast.error("Falha ao tokenizar o cartão.");
+          return;
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "";
+        toast.error(
+          msg.includes("SDK")
+            ? "Falha ao carregar o Mercado Pago. Verifique sua conexão."
+            : msg || "Erro ao tokenizar o cartão."
+        );
+        return;
+      } finally {
+        setLoading(false);
+      }
+    }
+
     setLoading(true);
     try {
+      // Baseline ANTES de cobrar: evita confundir saldo antigo com pagamento novo.
+      try {
+        const { data: before } = await supabase
+          .from("service_orders")
+          .select("amount_paid")
+          .eq("id", serviceOrderId)
+          .maybeSingle();
+        baselinePaidRef.current = before ? Number(before.amount_paid || 0) : null;
+      } catch {
+        baselinePaidRef.current = null;
+      }
+
+      const payload: Record<string, unknown> = {
+        serviceOrderId,
+        paymentMethod: method,
+        amount: parsedAmount,
+        clientIntentId: clientIntentId(),
+      };
+      if (method !== "pix") {
+        payload.cardToken = cardToken;
+        payload.cardPaymentMethodId = pmId;
+        payload.installments = 1;
+        payload.payerCpf = cardCpf.replace(/\D/g, "");
+      }
+
       const res = await fetch("/api/mercadopago/pay", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          serviceOrderId,
-          paymentMethod: method,
-          amount: parsedAmount,
-          clientIntentId: getOrCreateClientIntentId(
-            "service_order",
-            serviceOrderId
-          ),
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -166,12 +296,26 @@ export default function PaymentDialog({
         return;
       }
 
-      if (method === "pix" && data.qrCode) {
-        setQrCode(data.qrCode);
-        setQrBase64(data.qrCodeBase64 || null);
-        toast.info("Pague com PIX para concluir");
-        // Nada de marcar como pago por timer: o polling confirma.
-        setAwaitingConfirmation(true);
+      if (method === "pix") {
+        if (data.qrCode) {
+          setQrCode(data.qrCode);
+          setQrBase64(data.qrCodeBase64 || null);
+          toast.info("Pague com PIX para concluir");
+          // Nada de marcar como pago por timer: o polling confirma.
+          setAwaitingConfirmation(true);
+          return;
+        }
+        if (data.status === "approved" || data.reused) {
+          clearIntent();
+          setPaid(true);
+          toast.success("Pagamento aprovado!");
+          onPaid?.();
+          return;
+        }
+        toast.error(
+          data?.error ||
+            "Mercado Pago não retornou o QR Code PIX. Tente novamente."
+        );
         return;
       }
 
@@ -183,6 +327,7 @@ export default function PaymentDialog({
       });
 
       if (outcome === "approved") {
+        clearIntent();
         setPaid(true);
         toast.success("Pagamento aprovado!");
         onPaid?.();
@@ -192,8 +337,13 @@ export default function PaymentDialog({
       } else {
         toast.error(data?.error || "Pagamento recusado");
       }
-    } catch {
-      toast.error("Erro de conexão");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      toast.error(
+        msg.includes("SDK")
+          ? "Falha ao carregar o Mercado Pago. Verifique sua conexão."
+          : "Erro de conexão"
+      );
     } finally {
       setLoading(false);
     }
@@ -233,7 +383,7 @@ export default function PaymentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="border-white/10 bg-[#0f0f0f] text-white sm:max-w-md" style={{ backgroundColor: cardBg, color: textColor }}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto border-white/10 bg-[#0f0f0f] text-white sm:max-w-md" style={{ backgroundColor: cardBg, color: textColor }}>
         <DialogHeader>
           <DialogTitle className="font-bebas text-2xl tracking-wide" style={{ color: textColor }}>
             Pagar Serviço
@@ -330,6 +480,85 @@ export default function PaymentDialog({
                 />
               </div>
 
+              {/* Cartão — tokenização no browser via SDK do Mercado Pago */}
+              {method !== "pix" && (
+                <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-white/70">Número do cartão</Label>
+                    <div className="relative">
+                      <Input
+                        inputMode="numeric"
+                        placeholder="0000 0000 0000 0000"
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
+                        className="border-white/10 bg-white/[0.03] pr-16 text-white"
+                      />
+                      {brandKnown && (
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white/70">
+                          {BRAND_LABEL[brand]}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-white/70">Nome no cartão</Label>
+                    <Input
+                      placeholder="Como impresso no cartão"
+                      value={cardName}
+                      onChange={(e) => setCardName(e.target.value.toUpperCase())}
+                      className="border-white/10 bg-white/[0.03] text-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-white/70">Validade</Label>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="MM/AA"
+                        value={cardExpiry}
+                        onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
+                        className="border-white/10 bg-white/[0.03] text-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-white/70">CVV</Label>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="123"
+                        value={cardCvv}
+                        onChange={(e) =>
+                          setCardCvv(e.target.value.replace(/\D/g, "").slice(0, 4))
+                        }
+                        className="border-white/10 bg-white/[0.03] text-white"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-white/70">CPF</Label>
+                      <Input
+                        inputMode="numeric"
+                        placeholder="000.000.000-00"
+                        value={cardCpf}
+                        onChange={(e) =>
+                          setCardCpf(
+                            e.target.value
+                              .replace(/\D/g, "")
+                              .slice(0, 11)
+                              .replace(/(\d{3})(\d)/, "$1.$2")
+                              .replace(/(\d{3})(\d)/, "$1.$2")
+                              .replace(/(\d{3})(\d{1,2})$/, "$1-$2")
+                          )
+                        }
+                        className="border-white/10 bg-white/[0.03] text-white"
+                      />
+                    </div>
+                  </div>
+                  <p className="flex items-center gap-1.5 text-[11px] text-white/40">
+                    <Lock className="h-3 w-3" />
+                    Dados tokenizados pelo Mercado Pago — não passam pelos nossos servidores.
+                  </p>
+                </div>
+              )}
+
               <button
                 onClick={pay}
                 disabled={loading || !amountOk}
@@ -345,6 +574,8 @@ export default function PaymentDialog({
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Processando...
                   </span>
+                ) : method === "pix" ? (
+                  `Gerar QR Code PIX · R$ ${(parsedAmount || 0).toFixed(2).replace(".", ",")}`
                 ) : (
                   `Pagar R$ ${(parsedAmount || 0).toFixed(2).replace(".", ",")}`
                 )}
