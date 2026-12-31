@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { createServerSupabase } from '@/lib/supabase-server';
+import { createClient } from '@supabase/supabase-js';
 import { productUrl } from '@/lib/slugify';
 
 const baseUrl = 'https://ar-consertos.vercel.app';
@@ -69,7 +69,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let entries: MetadataRoute.Sitemap = [];
 
   try {
-    const supabase = createServerSupabase();
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !anonKey) {
+      return staticPages;
+    }
+    const supabase = createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     // Buscar serviços ativos com updated_at para lastmod
     const { data: services, error: servicesError } = await supabase

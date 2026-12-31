@@ -1,7 +1,7 @@
 import { HeroCarousel } from "@/components/HeroCarousel";
 import { ServiceCard } from "@/components/ServiceCard";
 import { productUrl } from "@/lib/slugify";
-import { createServerSupabase } from "@/lib/supabase-server";
+import { createClient } from "@supabase/supabase-js";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import {
@@ -22,9 +22,19 @@ export const metadata: Metadata = {
   },
 };
 
+function createPublicSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) return null;
+  return createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 async function getServices() {
   try {
-    const supabase = createServerSupabase();
+    const supabase = createPublicSupabase();
+    if (!supabase) return [];
     const { data, error } = await supabase
       .from("services")
       .select("*")
@@ -43,7 +53,8 @@ async function getServices() {
 
 async function getProducts() {
   try {
-    const supabase = createServerSupabase();
+    const supabase = createPublicSupabase();
+    if (!supabase) return [];
     const { data, error } = await supabase
       .from("products")
       .select("*")

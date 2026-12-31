@@ -2,6 +2,8 @@ import { NextRequest } from "next/server";
 import { createAdminSupabase } from "@/lib/supabase-admin";
 import { requireAdmin, ok, badRequest, serverError } from "@/lib/partner-api-helpers";
 
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/admin/partners/dashboard/reports
  * Relatório consolidado do admin.

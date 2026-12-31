@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabase } from "@/lib/supabase-server";
 import { createAdminSupabase } from "@/lib/supabase-admin";
 
+export const dynamic = "force-dynamic";
+
 /**
  * GET /api/admin/chat/contacts?kind=cliente|parceiro&q=<texto>
  *

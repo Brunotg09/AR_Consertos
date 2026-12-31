@@ -3,6 +3,8 @@ import { createAdminSupabase } from "@/lib/supabase-admin";
 import { getPartnerId, ok, serverError } from "@/lib/partner-api-helpers";
 import { getEffectivePartnerPlan } from "@/lib/partner-plan";
 
+export const dynamic = "force-dynamic";
+
 interface SO {
   id: string;
   client_name: string;
