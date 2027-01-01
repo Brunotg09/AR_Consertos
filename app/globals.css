@@ -5,10 +5,9 @@
 @tailwind utilities;
 
 :root {
-  --font-inter: 'Inter', sans-serif;
-  --font-montserrat: 'Montserrat', sans-serif;
-  --font-oswald: 'Oswald', sans-serif;
-  --font-bebas: 'Bebas Neue', sans-serif;
+  /* As variáveis de fonte (--font-inter/-montserrat/-oswald/-bebas) são
+     geradas pelo next/font/google no app/layout.tsx (class no <html>).
+     Defini-las aqui sobrescreveria as fontes self-hosted — não readicionar. */
 
   /* ===== Layout Heights (para ajuste dinâmico do conteúdo) ===== */
   --header-height: 110px;

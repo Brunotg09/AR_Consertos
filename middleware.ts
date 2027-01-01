@@ -175,9 +175,25 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Só roda em rotas de PÁGINA — não em assets estáticos (imagens, vídeos,
-  // sw.js, push-sw.js, fontes). Isso evita um round-trip de auth ao Supabase por asset.
+  // O middleware SÓ roda nas rotas em que ele realmente faz algo: páginas
+  // autenticadas (refresh de sessão Supabase + guarda de 2FA + role gates).
+  //
+  // As páginas públicas (home, /servicos, /produtos, /inverter, /contato,
+  // /busca, /produto, /servico, /avaliar, legais, /login, /cadastro,
+  // /recuperar-senha, /auth/*) antes também passavam pelo matcher, mas o
+  // código só devolvia NextResponse.next() sem efeito nenhum — ou seja,
+  // cada visita pagava uma invocação de Edge à toa (pior TTFB). Fora do
+  // matcher, elas são servidas direto do CDN (ISR/estático).
+  //
+  // Assets estáticos nunca batem aqui (nem estão sob esses prefixos).
+  // O early-return de /private/login no código continua valendo.
   matcher: [
-    "/((?!_next/static|_next/image|favicon\\.ico|api/|sw\\.js|push-sw\\.js|workbox-.*|manifest\\.json|robots\\.txt|sitemap\\.xml|icons/|videos/|screenshots/|logo_.*|.*\\.(?:png|jpe?g|gif|webp|avif|svg|ico|webm|mp4|woff2?|ttf)$).*)",
+    "/minha-conta/:path*",
+    "/carrinho/:path*",
+    "/checkout/:path*",
+    "/historico/:path*",
+    "/pedido/:path*",
+    "/private/:path*",
+    "/parceiro/:path*",
   ],
 };

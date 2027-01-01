@@ -12,9 +12,48 @@ import { OfflineBanner } from "@/hooks/useOffline";
 import type { Metadata, Viewport } from "next";
 import { ThemeProvider } from "next-themes";
 import { localBusinessSchema, organizationSchema } from "@/lib/seo-schemas";
+import { Bebas_Neue, Inter, Montserrat, Oswald } from "next/font/google";
 import "./globals.css";
 
 const baseUrl = "https://ar-consertos.vercel.app";
+
+/**
+ * Fontes self-hosted via next/font/google.
+ *
+ * Substitui o <link> externo para fonts.googleapis.com, que era um recurso
+ * BLOCKING de renderização em todas as páginas (Lighthouse "Reduce initial
+ * server response time" / "Eliminate render-blocking requests"). Benefícios:
+ * - fontes servidas do próprio domínio (/_next/static/media), sem handshake
+ *   externo e com cache imutável;
+ * - `display: swap` mantém o texto legível durante o load (sem FOIT);
+ * - métricas de fonte embutidas reduzem CLS.
+ * As variáveis (--font-*) são aplicadas como class no <html> e consumidas
+ * pelo tailwind.config (fontFamily) e pelo globals.css.
+ */
+const fontBebas = Bebas_Neue({
+  weight: "400",
+  subsets: ["latin"],
+  variable: "--font-bebas",
+  display: "swap",
+});
+const fontInter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
+const fontMontserrat = Montserrat({
+  subsets: ["latin"],
+  weight: ["400", "700", "900"],
+  variable: "--font-montserrat",
+  display: "swap",
+});
+const fontOswald = Oswald({
+  subsets: ["latin"],
+  weight: ["400", "500", "700"],
+  variable: "--font-oswald",
+  display: "swap",
+ });
 
 const localBusinessData = {
   name: "AR Consertos - Assistência Técnica & Eletrônica Inverter",
@@ -272,19 +311,17 @@ export default function RootLayout({
   });
 
   return (
-    <html lang="pt-BR" className="overflow-x-hidden" suppressHydrationWarning>
+    <html
+      lang="pt-BR"
+      className={`${fontBebas.variable} ${fontInter.variable} ${fontMontserrat.variable} ${fontOswald.variable} overflow-x-hidden`}
+      suppressHydrationWarning
+    >
       <head>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
             __html: JSON.stringify([localBusinessJsonLd, organizationJsonLd]).replace(/</g, "\\u003c"),
           }}
-        />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;700;900&family=Oswald:wght@400;500;700&display=swap"
-          rel="stylesheet"
         />
         <link rel="preconnect" href="https://tyzwzjhwoldzxcybhwda.supabase.co" crossOrigin="anonymous" />
         <link rel="dns-prefetch" href="https://tyzwzjhwoldzxcybhwda.supabase.co" />

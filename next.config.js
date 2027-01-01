@@ -23,7 +23,10 @@ const withPWA = require('next-pwa')({
   ],
   runtimeCaching: [
     {
-      urlPattern: /\.(?:png|jpg|jpeg|webp|gif|svg)$/i,
+      // Imagens + fontes self-hosted do next/font (/_next/static/media/*.woff2
+      // têm URL com hash por build → CacheFirst é seguro e evita baixar de
+      // novo a cada visita, inclusive no PWA).
+      urlPattern: /\.(?:png|jpg|jpeg|webp|gif|svg|woff2?|ttf)$/i,
       handler: 'CacheFirst',
       options: {
         // v2: renomeado para invalidar o cache antigo (mojibake em JS/CSS)
@@ -121,6 +124,37 @@ const nextConfig = {
       {
         source: '/(.*)',
         headers: securityHeaders,
+      },
+      // Cache de longo prazo para assets de public/ (Lighthouse "Uses efficient
+      // cache policy on static assets" / "Arquivos baixados de novo a cada
+      // visita"). stale-while-revalidate permite trocar o conteúdo sem quebrar
+      // quem já tem a versão antiga em cache.
+      // IMPORTANTE: sw.js, push-sw.js e workbox-* ficam FORA de propósito —
+      // service workers precisam revalidar para propagar atualizações.
+      // /_next/static já é servido imutável pelo próprio Next/Vercel.
+      {
+        source: '/videos/(.*)',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' },
+        ],
+      },
+      {
+        source: '/icons/(.*)',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' },
+        ],
+      },
+      {
+        source: '/logo_ArConsertos.webp',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' },
+        ],
+      },
+      {
+        source: '/manifest.json',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+        ],
       },
     ];
   },

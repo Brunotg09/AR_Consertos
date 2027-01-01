@@ -262,7 +262,11 @@ export default function ProdutoDetalhePage() {
                     fill
                     className="h-full w-full object-cover object-center transition-transform duration-500"
                     onError={() => setImgError(true)}
-                    sizes="100vw"
+                    // O grid vira 2 colunas a partir de xl (1280px): abaixo
+                    // disso a imagem ocupa a largura toda; acima, ~metade.
+                    // "100vw" cru fazia o next/image baixar variante grande
+                    // demais (aviso do Lighthouse/React).
+                    sizes="(max-width: 1279px) 100vw, 50vw"
                   />
                 )
               ) : (

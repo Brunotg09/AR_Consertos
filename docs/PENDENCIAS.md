@@ -6,6 +6,49 @@
 
 ---
 
+## ⚡ Performance / Lighthouse (01/01) — otimizações aplicadas
+
+Relatório PageSpeed (celular 63 / desktop 75). Plano de ação tratado:
+
+- [x] **Fontes self-hosted via `next/font/google`** (Bebas Neue, Inter,
+      Montserrat, Oswald): o `<link>` externo para fonts.googleapis.com era
+      recurso **bloqueante de renderização** em todas as páginas. Agora as
+      fontes saem de `/_next/static/media` (cache imutável), com
+      `display: swap` e métricas embutidas (menos CLS). As variáveis
+      `--font-*` saíram do `:root` do globals.css (o next/font as define no
+      `<html>`; defini-las em dois lugares sobrescreve as fontes).
+- [x] **Middleware fora das páginas públicas**: o matcher agora só cobre rotas
+      autenticadas (`/minha-conta`, `/carrinho`, `/checkout`, `/historico`,
+      `/pedido`, `/private`, `/parceiro`). Antes as públicas passavam pelo
+      Edge só para um no-op — cada visita pagava uma invocação à toa (TTFB).
+      `/private/login` continua funcionando (early-return no código).
+- [x] **Cache de longo prazo** para assets de `public/` (vídeos, ícones, logo,
+      manifest) via headers no next.config; `sw.js`/`push-sw.js`/workbox
+      ficam de fora de propósito (service worker precisa revalidar para
+      atualizar). Fontes woff2 entraram no CacheFirst do service worker.
+- [x] **ISR confirmado em build limpo**: `/` (revalida 3600s), `/servicos`,
+      `/produtos`, `/inverter`, `/contato`, `/busca` são prerenderizados;
+      produção responde `x-vercel-cache: HIT`. ⚠️ Rodar `next build` com o
+      `next dev` ativo no mesmo `.next` corrompe o build e faz a home cair
+      para dinâmico (falso "Dynamic server usage … cookies") — use
+      `NEXT_DIST_DIR` ou pare o dev antes de buildar.
+- [x] `sizes` da imagem do produto corrigido (`100vw` →
+      `(max-width: 1279px) 100vw, 50vw`).
+- [ ] **hreflang**: N/A — site em idioma único (o próprio Lighthouse indica
+      que só se aplica a sites multilíngue).
+- [ ] **CSS não usado** (OPCIONAL): o globals.css (~25 KB) é compartilhado por
+      todas as telas (temas sazonais, painéis, PWA); pruning agressivo arrisca
+      quebrar outras páginas e o ganho de nota é mínimo.
+
+**Verificações:** encoding ✅ · typecheck ✅ · 323 testes ✅ · build limpo ✅
+(home ISR + fontes self-hosted + sem fonts.googleapis no head).
+
+**Para validar:** faça deploy e rode o PageSpeed na URL de **produção**
+(`https://ar-consertos.vercel.app`) — nunca em localhost (o modo dev compila
+sob demanda e invalida as métricas).
+
+---
+
 ## 💳 PIX + cartão em todos os fluxos (30/12) — código corrigido, SQL aguardando
 
 Ajustes para PIX e cartão (crédito/débito) funcionarem no **carrinho/checkout**,
